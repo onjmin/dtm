@@ -2934,13 +2934,16 @@ export const nigoForm = (
 	const scene: [string, number, number][] = [];
 	/** 0始まりの小節 b から n 小節に型を当てる。 */
 	const sceneAt = (name: string, b: number, n = 1) => {
-		if (b >= 0 && b < totalBars) scene.push([name, b + 1, Math.min(totalBars, b + n)]);
+		if (b >= 0 && b < totalBars)
+			scene.push([name, b + 1, Math.min(totalBars, b + n)]);
 	};
 	// 句末のフィル: 4小節目はスネア、8小節目はタム。場面の頭はクラッシュ（vecolite の 8・16・24・32…）。
 	for (const s of sections) {
 		if (s.kind === "intro" || s.kind === "outro") continue;
-		if (s.kind === "chorus" || s.startBar > 0) sceneAt("crash_four", s.startBar);
-		if (s.kind === "chorus" && s.bars >= 16) sceneAt("crash_four", s.startBar + 8);
+		if (s.kind === "chorus" || s.startBar > 0)
+			sceneAt("crash_four", s.startBar);
+		if (s.kind === "chorus" && s.bars >= 16)
+			sceneAt("crash_four", s.startBar + 8);
 		for (let k = 3; k < s.bars; k += 4)
 			sceneAt(k % 8 === 7 ? "fill_tom" : "fill_snare", s.startBar + k);
 	}

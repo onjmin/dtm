@@ -3190,7 +3190,8 @@ const draw = (
 	// 曲全体を移すので旋律・ベースも音階ごと移り、借用和音とこすれない。
 	if (template?.grammar === "nigo")
 		for (const s of sectionPlan)
-			if (s.kind === "bridge") s.keyShift = resolvedKey.mode === "minor" ? -3 : 3;
+			if (s.kind === "bridge")
+				s.keyShift = resolvedKey.mode === "minor" ? -3 : 3;
 
 	if (
 		relativeKinds.size === 0 &&
