@@ -195,7 +195,7 @@ def analyze(path):
     text = Path(path).read_bytes().decode("utf-8", "replace")
     proj = parse(text)["kids"][0]
     tm = TempoMap(proj)
-    out = {"file": Path(path).name, "reaper": proj["args"][1] if len(proj["args"]) > 1 else "",
+    out = {"file": Path(path).name, "path": str(path),"reaper": proj["args"][1] if len(proj["args"]) > 1 else "",
            "bpm": [p[1] for p in tm.pts][:4], "tracks": []}
     pooled = []
     for tr in kids(proj, "TRACK"):
@@ -261,7 +261,12 @@ def main():
     ap.add_argument("rpp", nargs="+")
     ap.add_argument("--json")
     a = ap.parse_args()
-    res = [analyze(p) for p in a.rpp]
+    res = []
+    for p in a.rpp:
+        try:
+            res.append(analyze(p))
+        except Exception as e:  # noqa: BLE001 読めない rpp は飛ばして名前を出す
+            print(f"読めない: {p}: {type(e).__name__} {e}", file=sys.stderr)
     if a.json:
         Path(a.json).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     for r in res:

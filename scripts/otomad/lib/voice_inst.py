@@ -126,7 +126,8 @@ class Role:
     """1つの役（旋律・3度下・和音の1声・低音）。人の rpp と同じく、切り抜き・ゲート・フェード・音量を最後まで固定する。
     1粒ずつ音量や位置を揺らさない。強弱はトラック（この役の bus）の音量で付ける。"""
 
-    def __init__(self, path, start, gate=1.0, fade_in=0.001, fade_out=0.01, gain=1.0, base=None):
+    def __init__(self, path, start, gate=1.0, fade_in=0.01, fade_out=0.01, gain=1.0, base=None):
+        # フェード 10/10ms は REAPER の初期値。配布 rpp 7人中4人がそのまま使っていた。
         self.path, self.start, self.gate, self.gain = path, start, gate, gain
         self.fi, self.fo = fade_in, fade_out
         self.base = slice_pitch(path, start) if base is None else base
