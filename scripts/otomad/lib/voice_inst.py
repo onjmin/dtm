@@ -22,6 +22,18 @@ def world(path):
     return _W[path]
 
 
+_R = {}
+
+
+def raw(path):
+    """素材の波形（FS・モノラル）。"""
+    if path not in _R:
+        y, sr = sf.read(str(path), always_2d=True)
+        y = y.mean(1).astype(np.float64)
+        _R[path] = resample_poly(y, FS, sr).astype(np.float64) if sr != FS else y
+    return _R[path]
+
+
 def stable_vowel(path, win=24):
     """有声で音高が一番平らな 120ms（母音の芯）。→ (sp, ap, スコア)"""
     f0, sp, ap = world(path)
@@ -103,6 +115,11 @@ def near(pc_midi, lo=57, hi=69):
 def shift(path, start, semis, length, stretch=1.0):
     """start 秒から切った声を、抑揚を残したまま semis 半音ずらす（REAPER の音程を保つ半音ずらし）。
     stretch>1 は高さを変えずに長さだけ伸ばす（人の rpp の playrate<1 の使い方）。フェードは掛けない。"""
+    if abs(semis) < 1e-6 and abs(stretch - 1) < 1e-6:
+        # 高さも長さも変えない粒（打楽器の役）は WORLD を通さず素のまま切る（立ち上がりを丸めない）
+        y = raw(path)
+        a = int(max(0.0, start) * FS)
+        return y[a:a + int(length * FS)].copy()
     f0, sp, ap = world(path)
     a = int(max(0.0, start) * 200)
     nf = max(3, int(length * 200) + 1)
