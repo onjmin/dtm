@@ -9,7 +9,9 @@ import struct
 import ppsf_read as r
 
 # 型紙の自動化クリップの番号（template.ppsf で固定）
-TEMPO_CLIP, METER_CLIP = 55, 57
+TEMPO_CLIP, METER_CLIP, PARAM_CLIP = 55, 57, 52
+# PARAM_CLIP の11本の並び（先頭が event_indices、残りが sub_event_indices）
+PARAMS = ("DYN", "BRE", "BRI", "CLE", "GEN", "POR", "PIT", "PBS", "XSY", "GWL", "P10")
 
 
 def venc(n):
@@ -35,12 +37,27 @@ def idxarr(ix):
     return venc(len(ix)) + struct.pack("<%dI" % len(ix), *ix)
 
 
+def bp_list(points):
+    """[(位置, 値)] → ビブラートの折れ線。位置はビブラート区間の中の 0〜65535。"""
+    return venc(len(points)) + b"".join(struct.pack("<IH", v, p) for p, v in points)
+
+
 def note_event(n):
     body = struct.pack("<IBIB", n["tick"], n["midi"], n["dur"], n.get("vel", 64))
-    body += bytes.fromhex("08000032327f")
+    body += bytes([
+        n.get("bend_dep", 8), n.get("bend_len", 0), n.get("port", 0),
+        n.get("decay", 50), n.get("accent", 50), n.get("opening", 127),
+    ])
     body += vstr(n["lyric"]) + b"\x00" + vstr(n["ph"])
-    # ビブラートなし: handle, depth "normal", flag, rate "", start, amp[], freq[], 末尾
-    body += b"\x00\x00" + vstr("normal") + b"\x00\x00" + b"\x00\x00" + b"\x00\x00" + b"\x00\x00"
+    # エンジンのビブラート {"len": 音の終わりから数えた長さ tick, "depth": [(位置, 0〜127)], "rate": [...]}
+    # 実測: 深さ 50・速さ 50 で幅 0.9 半音。深さの曲線（点を2つ以上）はほとんど効かない。tune.py は PIT で描く
+    vib = n.get("vib")
+    body += b"\x00\x00" + vstr("normal") + b"\x00\x00"
+    if vib:
+        body += struct.pack("<H", vib["len"]) + bp_list(vib["depth"]) + bp_list(vib["rate"])
+    else:
+        body += b"\x00\x00\x00\x00"
+    body += b"\x00\x00"
     return bytes([8]) + struct.pack("<H", len(body)) + body
 
 
@@ -60,14 +77,16 @@ def enot(i, n):
         editor_data(b"VSQA", pstr("-1") + struct.pack("<I", 0xFFFFFFFF) + b"\x00" + pstr(t))
         for t in ("CVV", "VSil", "CTop", "EndC", "ALT")
     )
-    body = struct.pack("<IIIHHBBII", n["tick"], n["dur"], n["dur"], 0, 0, 0, 0, 0, 0xFFFFFFFF)
+    vib_from = n["dur"] - n["vib"]["len"] if n.get("vib") else n["dur"]  # エディタはビブラートの始まり位置を持つ
+    body = struct.pack("<IIIHHBBII", n["tick"], n["dur"], vib_from, 0, 0, 0, 0, 0, 0xFFFFFFFF)
     body += venc(1) + editor_data(b"VSQS", vsqs)
     body += idxarr([i, 0xFFFFFFFF, 0xFFFFFFFF])
     body += venc(5) + vsqa
     return editor_data(b"ENOT", body)
 
 
-def rebuild_clps(b, n_notes, tempo_idx, meter_idx, end_tick):
+def rebuild_clps(b, n_notes, tempo_idx, meter_idx, end_tick, param_idx=None):
+    param_idx = param_idx or {}
     lists, rest = r.clips(b)
     out = b""
     for lst in lists:
@@ -82,8 +101,12 @@ def rebuild_clps(b, n_notes, tempo_idx, meter_idx, end_tick):
             elif tag == b"AMCL":
                 a = r.amcl(data)
                 ev = {TEMPO_CLIP: [tempo_idx], METER_CLIP: [meter_idx]}.get(idx, [])
+                subs = [[] for _ in a["subs"]]
+                if idx == PARAM_CLIP:
+                    ev = param_idx.get(PARAMS[0], [])
+                    subs = [param_idx.get(p, []) for p in PARAMS[1 : 1 + len(a["subs"])]]
                 data = struct.pack("<HB", a["f4"], a["f6"]) + idxarr(ev)
-                data += b"".join(idxarr([]) for _ in a["subs"]) + a["tail"]
+                data += b"".join(idxarr(s) for s in subs) + a["tail"]
             out += tag + struct.pack("<IH", len(data) + 2, idx) + data
     return out + rest
 
@@ -119,12 +142,21 @@ def build(template, song):
     tempo_idx, meter_idx = len(events), len(events) + 1
     events.append(auto_event(0, round(song["bpm"] * 10000)))
     events.append(auto_event(0, (4 << 8) | 4))
+    # song["params"] = {"PIT": [[tick, 値], ...], ...}。値は VOCALOID の範囲（PIT は −8192〜8191、他は 0〜127）
+    param_idx = {}
+    for name, pts in (song.get("params") or {}).items():
+        if name not in PARAMS:
+            raise KeyError(name)
+        param_idx[name] = []
+        for tick, v in sorted(pts):
+            param_idx[name].append(len(events))
+            events.append(auto_event(int(tick), int(v) & 0xFFFFFFFF))
     out = b""
     for tag, data in chunks:
         if tag == b"EVTS":
             data = venc(len(events)) + b"".join(events) + b"\x00"
         elif tag == b"CLPS":
-            data = rebuild_clps(data, len(notes), tempo_idx, meter_idx, end_tick)
+            data = rebuild_clps(data, len(notes), tempo_idx, meter_idx, end_tick, param_idx)
         elif tag == b"EDTS":
             data = rebuild_edts(data, notes)
         out += tag + struct.pack("<I", len(data)) + data
