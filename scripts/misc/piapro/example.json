@@ -1,0 +1,9 @@
+{"bpm": 120, "notes": [
+ {"tick": 1920, "dur": 240, "midi": 67, "lyric": "きょ"},
+ {"tick": 2160, "dur": 240, "midi": 69, "lyric": "う"},
+ {"tick": 2400, "dur": 480, "midi": 71, "lyric": "も"},
+ {"tick": 2880, "dur": 240, "midi": 72, "lyric": "げ"},
+ {"tick": 3120, "dur": 240, "midi": 71, "lyric": "ん"},
+ {"tick": 3360, "dur": 480, "midi": 69, "lyric": "き"},
+ {"tick": 3840, "dur": 960, "midi": 67, "lyric": "ー"}
+]}

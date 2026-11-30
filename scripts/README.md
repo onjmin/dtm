@@ -35,6 +35,7 @@
 | `neutrino-server.ts` | 手元の NEUTRINO を dtm から呼ぶ中継サーバー（試作）。`nt_` の声で歌わせるときに起動しておく。[docs/guide/neutrino-sing.md](../docs/guide/neutrino-sing.md) | `npx tsx scripts/misc/neutrino-server.ts --neutrino C:/NEUTRINO` |
 | `openutau-server.ts` | 手元の OpenUtau（CLI つき）を dtm から呼ぶ中継サーバー（試作）。`ou_` の声（DiffSinger など）で歌わせるときに起動しておく。[docs/guide/openutau-sing.md](../docs/guide/openutau-sing.md) | `npx tsx scripts/misc/openutau-server.ts --openutau C:/OpenUtau` |
 | `sinsy-server.ts` / `sinsy_synth.py` | 手元の Sinsy（pysinsy。WSL 可）を dtm から呼ぶ中継サーバー（試作）。`ss_` の声で歌わせるときに起動しておく。[docs/guide/sinsy-sing.md](../docs/guide/sinsy-sing.md) | `npx tsx scripts/misc/sinsy-server.ts --wsl --python /home/me/dtm-sinsy/bin/python` |
+| `piapro/render.py` | 音符 JSON（480 tick/四分音符・4/4）を手元のピアプロスタジオ（初音ミク V4X Solid）で歌わせ WAV にする。REAPER を Lua 付きで起動して無人で書き出す（約15秒画面が出る）。`ph` を省くと `kana_ph.py` が仮名から発音記号を付ける。状態の形式は `ppsf_read.py`／`ppsf_build.py`、`template.ppsf` は音符を抜いた空の状態。ビブラート・PIT・強弱は出さない | `python scripts/misc/piapro/render.py scripts/misc/piapro/example.json scratch/pps/example.wav` |
 | `local-engine-server.ts` | NEUTRINO・OpenUtau の中継サーバーの共通部品（口と、Host・Origin の確認など安全のための決まり） | — |
 | `inject-csp.ts` | 公開デモの HTML へ CSP の `<meta>` を差し込む。gh-pages.yml が呼ぶ | `pnpm exec tsx scripts/misc/inject-csp.ts docs/demo/*.html` |
 | `sync-version.ts` | `package.json` の版を `src/version.ts` 等へ写す（`pnpm version` が呼ぶ） | `pnpm patch` |
