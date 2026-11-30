@@ -115,11 +115,12 @@ ENG_DOWN = [.04, .08, .08, .11, .15, .17, .22, .27, .31, .36, .42, .5, .59, .63,
 # 句末の音は切れる前の 150ms で 0.3〜0.4 半音ずり下がる（同じく実測）
 ENG_END = [0, 0, 0, .1, .1, .1, .1, .1, .1, .2, .2, .2, .2, .2, .2]
 
-# 手本ごとの量。deco = DECO*27「ゴーストルール」本人の調声を録音から測った形（2026-11-30）:
-# 長い音でも揺れ 22 セント（ビブラートなし）・句頭のしゃくりなし・移りは 2 度 23ms・跳躍 81ms・着いて +0.1 半音・句末も下げない。snap などは同じ物差し（譜面なしの音高測定）で手本に揃えた
+# 手本ごとの量。deco = DECO*27「ゴーストルール」本人の調声。サビを採譜して同じ譜面を歌わせ、音高を重ねて測った（2026-11-30）:
+# ビブラートなし・句頭のしゃくりなし・句末も下げない。移りは次の音の頭より前（子音の間）に済ませ、母音の頭で着く
+# （2度上行は -60〜-15ms、下行は -50〜-10ms。エンジン任せだと頭から 80ms 遅れて着く）。
 STYLES = {
     "yuhi": {},
-    "deco": {"scoop": 0, "trans": 0, "vib": 0, "fine": 1.3, "snap": 0.6, "over": 0.06, "hold_end": 0.8, "delay": 0},
+    "deco": {"scoop": 0, "trans": 0, "vib": 0, "fine": 1.0, "early": 1, "hold_end": 0.8, "delay": 0},
 }
 
 
@@ -134,7 +135,7 @@ def tune(song, seed=1, amt=None, style="yuhi"):
     """amt: 各技法の強さの倍率 {"scoop","trans","fall","vib","dyn","bre","fine","snap","over","hold_end"}。
     "tail","devoice","delay","vel" は 0 で音符の手直しを切る。style は STYLES の名前（amt が上書きする）。"""
     A = {"scoop": 1.0, "trans": 1.0, "fall": 0, "vib": 1.0, "dyn": 3.0, "bre": 1.0, "fine": 1.0,
-         "snap": 0, "over": 0, "hold_end": 0,
+         "snap": 0, "over": 0, "hold_end": 0, "early": 0,
          "tail": 0, "devoice": 0, "delay": 1, "vel": 1, **STYLES[style], **(amt or {})}
     rnd = random.Random(seed)
     bpm = song["bpm"]
@@ -166,7 +167,7 @@ def tune(song, seed=1, amt=None, style="yuhi"):
             iv = n["midi"] - prev["midi"] if prev else 0
 
             n.setdefault("vel", 90 if dur_ms < 150 else 64)
-            n.setdefault("bend_dep", 0 if first else 8)
+            n.setdefault("bend_dep", 0 if first or A["early"] else 8)  # 移りを PIT で描く型ではエンジンの曲げを切る
             n.setdefault("decay", 40 if dur_ms > 500 else 50)
             n.setdefault("accent", 60 if t0 % (TPQ * 4) == 0 else 50)
 
@@ -194,6 +195,20 @@ def tune(song, seed=1, amt=None, style="yuhi"):
                 add(pit, t0, t0 + Lu, lambda t: -und * (1 - ease((t - t0) / Lu)))
 
             # エンジンの遅い移りを打ち消して素早く着かせ、着いた所で少し行き過ぎる
+            if A["early"] and prev and iv and prev["tick"] + prev["dur"] >= t0 - T(60):
+                # 境目の前に移り切る（中心と幅は手本の実測、ロジスティック曲線）
+                # エンジンは子音の分（約 30ms）だけ早く次の音の高さに切り替えるので、PIT の基準もそこで切り替える
+                c, w = (T(-50), T(12)) if 0 < iv < 3 else (T(-40), T(9)) if -3 < iv < 0 else (T(-35), T(10))
+                if prev["dur"] >= T(280) and abs(iv) >= 3:  # 長い音から 3 度以上動く所（手本では句の継ぎ目）はゆっくり 200ms ほどかけて移る
+                    c, w = T(-110), T(30)
+                lo_t = t0 - min(T(260), prev["dur"] * 0.6)
+                add(pit, lo_t, t0 + min(T(60), d * 0.5),
+                    lambda t, pe=min(prev["tick"] + prev["dur"], t0 - T(30)): A["early"] * iv * (1 / (1 + math.exp(-(t - t0 - c) / w)) - (t >= pe)))
+            if A["early"] and prev and iv == 0 and T(200) <= prev["dur"] <= T(420) and prev["tick"] + prev["dur"] >= t0 - T(10):
+                # 同じ高さが続くときは前の音の終わりで 1.3 半音しゃくり上げて戻す（手本のサビで 2 回とも）
+                Lb = min(T(200), prev["dur"] * 0.45)
+                add(pit, t0 - Lb, t0, lambda t: A["early"] * 1.3 * math.sin(0.5 * math.pi * (t - (t0 - Lb)) / Lb) ** 2)
+                add(pit, t0, t0 + T(30), lambda t: A["early"] * 1.3 * (1 - (t - t0) / T(30)))
             if A["snap"] and prev and abs(iv) >= 1 and prev["tick"] + prev["dur"] >= t0 - T(10):
                 tab = ENG_UP if iv > 0 else ENG_DOWN
                 lo_t = t0 - min(T(100), prev["dur"] * 0.5)
