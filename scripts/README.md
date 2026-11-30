@@ -56,7 +56,7 @@
 フォルダは `tmp/songs/<日本時間> - <モデル名> - <タイトル>/`。手順は1段ずつ書きためる。
 
 1. `song-shelf.ts new [--title <タイトル>] [--model <モデル名>]` — フォルダと `meta.json`・`steps.md`・`notes.md` のひな形を作る。
-   インストは `--title` を省くと未使用の鉱石名が付く。歌ものは鉱石名を使わず、海の生物に関係する語を含む名前を自分で付ける。
+   インストは `--title` を省くと未使用の鉱石名が付く。歌ものは鉱石名を使わない。界隈曲だけは海の生物に関係する語を含む名前を自分で付ける（ボカロ調など界隈曲でない歌ものには当てない）。
 2. 段ごとに `song-shelf.ts step <曲> --did <やったこと> --saw <見たもの> --why <判断と理由> --ref <参考資料との照合>`。
 3. 概要は `notes.md`（設計／確かめたこと／確かめていないこと／所有者に訊くこと）。作業用スクリプトは `scratch/`。
 4. `song-shelf.ts publish <曲> song.mml --origin "4,5,7=auto;0=hand;8=derived" --key Gm --summary <一言> --with build.ts`
