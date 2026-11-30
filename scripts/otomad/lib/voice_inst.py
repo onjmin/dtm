@@ -95,3 +95,89 @@ def near(pc_midi, lo=57, hi=69):
     while m > hi:
         m -= 12
     return m
+
+
+# --- 人の rpp の置き方（OTOMAD_DOCS/research/rpp-human-placement.md） ---
+
+
+def shift(path, start, semis, length, stretch=1.0):
+    """start 秒から切った声を、抑揚を残したまま semis 半音ずらす（REAPER の音程を保つ半音ずらし）。
+    stretch>1 は高さを変えずに長さだけ伸ばす（人の rpp の playrate<1 の使い方）。フェードは掛けない。"""
+    f0, sp, ap = world(path)
+    a = int(max(0.0, start) * 200)
+    nf = max(3, int(length * 200) + 1)
+    idx = np.minimum(a + (np.arange(nf) / stretch).astype(int), len(f0) - 1)
+    f = f0[idx] * 2 ** (semis / 12)
+    return pyworld.synthesize(f, sp[idx].copy(), ap[idx].copy(), FS, 5.0)
+
+
+def slice_pitch(path, start, length=0.15):
+    """切り抜きの有声部の f0 の中央値（MIDI 番号）。半音ずらしの基準にする。"""
+    f0, _, _ = world(path)
+    a = int(max(0.0, start) * 200)
+    v = f0[a:a + max(3, int(length * 200))]
+    v = v[v > 0]
+    if not len(v):
+        raise ValueError(f"有声部が無い: {path} @ {start}")
+    return 69 + 12 * float(np.log2(np.median(v) / 440))
+
+
+class Role:
+    """1つの役（旋律・3度下・和音の1声・低音）。人の rpp と同じく、切り抜き・ゲート・フェード・音量を最後まで固定する。
+    1粒ずつ音量や位置を揺らさない。強弱はトラック（この役の bus）の音量で付ける。"""
+
+    def __init__(self, path, start, gate=1.0, fade_in=0.001, fade_out=0.01, gain=1.0, base=None):
+        self.path, self.start, self.gate, self.gain = path, start, gate, gain
+        self.fi, self.fo = fade_in, fade_out
+        self.base = slice_pitch(path, start) if base is None else base
+        self._cache = {}
+
+    def note(self, midi, dur, src_len=None):
+        """長さ dur（次の粒までの間）の1粒。src_len より長い音は高さを変えずに引き伸ばす。"""
+        key = (round(midi, 2), round(dur, 4))
+        if key not in self._cache:
+            L = dur * self.gate
+            st = 1.0 if src_len is None or L <= src_len else L / src_len
+            x = shift(self.path, self.start, midi - self.base, L, st)[: int(L * FS)]
+            a, r = min(len(x), int(self.fi * FS)), min(len(x), int(self.fo * FS))
+            if a:
+                x[:a] *= np.linspace(0, 1, a)
+            if r:
+                x[-r:] *= np.linspace(1, 0, r)
+            self._cache[key] = x * self.gain
+        return self._cache[key]
+
+    def put(self, buf, t, midi, dur, src_len=None):
+        place(buf, self.note(midi, dur, src_len), t)
+
+
+MAJOR = (0, 2, 4, 5, 7, 9, 11)
+MINOR = (0, 2, 3, 5, 7, 8, 10)
+
+
+def diatonic(m, steps, tonic=0, scale=MAJOR):
+    """m を音階の上で steps 度ぶん動かす（-2 で3度下）。音階外の音は近い音階音に寄せてから動かす。"""
+    pcs = {(tonic + s) % 12 for s in scale}
+    ladder = [k for k in range(0, 128) if k % 12 in pcs]
+    i = min(range(len(ladder)), key=lambda k: (abs(ladder[k] - m), ladder[k]))
+    return ladder[max(0, min(len(ladder) - 1, i + steps))]
+
+
+def triad(root, tonic=0, scale=MAJOR):
+    """根音・3度・5度（和音の3声を3つの役に分けて鳴らす）。"""
+    return [root, diatonic(root, 2, tonic, scale), diatonic(root, 4, tonic, scale)]
+
+
+def octave_bass(root, t0, eighth, n=8, drop=24):
+    """根音の drop 半音下から、8分でオクターブを行き来する低音 → [(時刻, midi, 長さ)]。"""
+    lo = root - drop
+    return [(t0 + k * eighth, lo + (12 if k % 2 else 0), eighth) for k in range(n)]
+
+
+def fit_range(notes, lo, hi):
+    """旋律全体を1つのオクターブ量だけ動かして lo..hi に寄せる。1音ずつ折り返さない（音域を潰さない）。"""
+    if not notes:
+        return []
+    mn, mx = min(notes), max(notes)
+    best = min(range(-4, 5), key=lambda o: max(0, lo - (mn + 12 * o)) + max(0, (mx + 12 * o) - hi) + abs((mn + mx) / 2 + 12 * o - (lo + hi) / 2) / 100)
+    return [m + 12 * best for m in notes]
