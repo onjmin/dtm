@@ -1,24 +1,37 @@
-"""音符だけの JSON に調声を付ける（PIT・DYN・BRE・BRI と音符ごとの表情）。
+"""音符だけの JSON に調声を付ける（音符・発音記号の手直しと PIT・DYN・BRE・BRI）。
 
 python scripts/misc/piapro/tune.py in.json out.json [--seed 1]
 
-手でやる調声の定番を規則にしたもの。量は既定の倍率（tune の A）を掛けた後のもの。
-- 句（休符で区切る）の頭: 下からしゃくる（−0.4〜−0.6 半音 → わずかに上へ抜けて 0）。エンジンのベンドは切る
-- 句の中の上行: 着地の直後に小さく上へ行き過ぎて戻る。下行: 少し沈んで戻る
-- 句の終わり: 語尾を下げる（長い音は −0.75 半音、短い音は −0.35 半音）
-- 長い音: PIT でビブラートを描く（遅れて入り、深さを上げる、±0.4〜0.6 半音、5.6→6.0Hz、揺らぎあり）。
-  エンジンのビブラートは深さの曲線が効かないため使わない
-- 強弱: 句ごとに山なり（高い音ほど強く、DYN 52〜88）、句末の長い音はしぼる。強拍に小さなアクセント
-- 息: 句末の後半で BRE を上げて抜く。明るさ: 句の最高音へ BRI を少し上げる
+量は手本の調声済み VSQX（ミク V4X の日本語曲1本の調声版と調声なし版の組み）を
+measure.py で測り、同じ曲に付けた結果が手本の値に揃うように決めた（2026-11-30）。
+PIT（手本の値）
+- 句頭はしゃくる（頭 60ms で −0.7 半音前後）。同じ高さの連続も 2 割は軽く
+- 上がる移りは遅れて着く: 音程差の 35% 下から 110ms で着く。跳躍はほぼ全部、2度上行は 6 割
+- 下がる移り: 前の音の終わり 50ms で次へ 25% 先に動き、着いた所で少し沈む。跳躍は上から着く
+- 移りの前に逆へ振れる動き・語尾を下げる動きは手本に無いので入れない（fall は既定 0）
+- 長い音のビブラート: 音の 15% から入り、幅 35 セント前後・約 6Hz。中くらいの音はごく浅く
+- 微細な揺れ（10Hz 未満、±4 セント）を全体に
+DYN: 句頭と句末が句の中より強い（絞らない）。拍の強さで音ごとに起伏、句の中の幅は 25〜30
+音符・発音記号: 後ろの母音を遅らせる（「ない」「あい」）、破裂音の子音を短く（VEL）。
+母音消し（devoice）と語尾の息（tail）は調声講座の技法だが手本には無く、既定では切ってある。
 """
 import argparse
 import json
 import math
+import os
 import random
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kana_ph  # noqa: E402
 
 TPQ = 480
 PBS = 6  # PIT の幅 ±6 半音（1 半音 = 8192/6）
 UNIT = 8192 / PBS
+VOICELESS = {"k", "k'", "s", "S", "t", "tS", "ts", "h", "C", "p\\", "p\\'", "p", "p'"}
+PLOSIVE = {"k", "k'", "g", "g'", "t", "d", "p", "p'", "b", "b'", "ts", "tS", "dz", "dZ"}
+SOFT = {"m", "m'", "n", "J", "w", "j", "h", "C", "4", "4'"}
+TAIL_BREATH = {"a": "h", "e": "h", "o": "h", "i": "C", "M": "p\\"}
 
 
 def ms_to_tick(ms, bpm):
@@ -43,13 +56,67 @@ def ease(x):
     return x * x * (3 - 2 * x)
 
 
+def split_ph(ph):
+    p = ph.split()
+    return (p[0] if len(p) > 1 else ""), p[-1]
+
+
+def edit_notes(notes, bpm, on=None):
+    on = {"devoice": 1, "delay": 1, "vel": 1, **(on or {})}
+    """音符と発音記号の手直し（母音消し・後ろの母音の遅れ・子音の長さ）。語尾の息は最後に分ける。"""
+    T = lambda ms: ms_to_tick(ms, bpm)  # noqa: E731
+    ms = lambda d: d / TPQ * 60 / bpm * 1000  # noqa: E731
+    for ph in phrases(notes, bpm):
+        for k, i in enumerate(ph):
+            n = notes[i]
+            c, v = split_ph(n["ph"])
+            nxt = notes[ph[k + 1]] if k + 1 < len(ph) else None
+            # 母音消し
+            if on["devoice"] and k and v in ("i", "M") and c in VOICELESS and ms(n["dur"]) <= 260 and "_0" not in n["ph"]:
+                nc = split_ph(nxt["ph"])[0] if nxt else None
+                if nxt is None or nc in VOICELESS:
+                    n["ph"] = f"{c} {v}_0"
+            # 後ろの母音を遅らせる（次が母音だけで、母音が変わる）
+            if on["delay"] and nxt and nxt["ph"] in ("a", "i", "M", "e", "o") and nxt["ph"] != v and nxt["tick"] == n["tick"] + n["dur"]:
+                sh = int(min(T(50), nxt["dur"] * 0.25))
+                n["dur"] += sh
+                nxt["tick"] += sh
+                nxt["dur"] -= sh
+            # 子音の長さ
+            on_beat = n["tick"] % TPQ == 0
+            if on["vel"] and "vel" not in n:
+                if c in PLOSIVE and (ms(n["dur"]) < 200 or on_beat):
+                    n["vel"] = 84
+                elif c in SOFT and k == 0:
+                    n["vel"] = 48
+    return notes
+
+
+def tail_breaths(notes, bpm, rng):
+    """句末の長い音の最後 90ms を息の音素の音符に分ける。"""
+    T = lambda ms: ms_to_tick(ms, bpm)  # noqa: E731
+    out = []
+    last_idx = {ph[-1] for ph in phrases(notes, bpm)}
+    for i, n in enumerate(notes):
+        out.append(n)
+        if i in last_idx and n["dur"] >= T(300):
+            v = split_ph(n["ph"])[1].replace("_0", "")
+            tail = int(T(90))
+            n["dur"] -= tail
+            out.append({"tick": n["tick"] + n["dur"], "dur": tail, "midi": n["midi"], "lyric": "息",
+                        "ph": TAIL_BREATH.get(v, "h"), "vel": 64, "bend_dep": 0})
+    return out
+
+
 def tune(song, seed=1, amt=None):
-    """amt: 各技法の強さの倍率 {"scoop","over","fall","vib","dyn","bre"}。
-    既定は採点モデル（audiobox-aesthetics）で調声なし・倍率1と比べて決めた（2026-11-30、README）。"""
-    A = {"scoop": 0.5, "over": 0.5, "fall": 0.5, "vib": 1.4, "dyn": 2.0, "bre": 1.5, **(amt or {})}
+    """amt: 各技法の強さの倍率 {"scoop","trans","fall","vib","dyn","bre","fine"}。
+    "tail","devoice","delay","vel" は 0 で音符の手直しを切る。"""
+    A = {"scoop": 1.0, "trans": 1.0, "fall": 0, "vib": 1.0, "dyn": 3.0, "bre": 1.0, "fine": 1.0,
+         "tail": 0, "devoice": 0, "delay": 1, "vel": 1, **(amt or {})}
     rnd = random.Random(seed)
     bpm = song["bpm"]
-    notes = [dict(n) for n in sorted(song["notes"], key=lambda n: n["tick"])]
+    notes = kana_ph.fill_phonemes([dict(n) for n in sorted(song["notes"], key=lambda n: n["tick"])])
+    notes = edit_notes(notes, bpm, {k: A[k] for k in ("devoice", "delay", "vel")})
     T = lambda ms: ms_to_tick(ms, bpm)  # noqa: E731
     end = max(n["tick"] + n["dur"] for n in notes)
     pit = [0.0] * (end + 1)  # 半音
@@ -75,71 +142,89 @@ def tune(song, seed=1, amt=None):
             prev = pn[k - 1] if k else None
             iv = n["midi"] - prev["midi"] if prev else 0
 
-            # --- 音符の表情（エンジン側） ---
-            n.setdefault("vel", 90 if dur_ms < 150 else (56 if first and dur_ms > 400 else 64))
+            n.setdefault("vel", 90 if dur_ms < 150 else 64)
             n.setdefault("bend_dep", 0 if first else 8)
             n.setdefault("decay", 40 if dur_ms > 500 else 50)
             n.setdefault("accent", 60 if t0 % (TPQ * 4) == 0 else 50)
 
-            # --- PIT ---
+            # --- PIT: 句頭はしゃくる。音の移りは手本（夕日坂の調声版）の形: 上は遅れて着き、下は前の音の終わりで先に動く ---
             if first:
-                depth = A["scoop"] * (0.8 + 0.4 * (n["midi"] - lo) / max(1, hi - lo))
+                depth = A["scoop"] * (0.6 + 0.3 * rnd.random())
+                L = T(min(90, max(50, dur_ms * 0.3)))
+                add(pit, t0, t0 + L, lambda t: -depth * (1 - ease((t - t0) / L)))
+            elif iv > 0 and (iv >= 3 or rnd.random() < 0.6):  # 手本は2度上行の 6 割、跳躍のほぼ全部
+                lag = A["trans"] * min(2.0, 0.35 * iv)
                 L = T(min(110, dur_ms * 0.5))
-                add(pit, t0, t0 + L * 1.6, lambda t: (
-                    -depth * (1 - ease((t - t0) / L)) + 0.06 * math.sin(math.pi * min(1, max(0, (t - t0 - L * 0.6) / L)))
-                ))
-            elif iv >= 2:
-                a = A["over"] * min(0.22, 0.06 * iv)
-                L = T(min(130, dur_ms * 0.6))
-                add(pit, t0, t0 + L, lambda t: a * math.sin(math.pi * (t - t0) / L))
+                add(pit, t0, t0 + L, lambda t: -lag * (1 - ease((t - t0) / L)))
+            elif iv == 0 and rnd.random() < 0.2:  # 同じ高さの連続も 2 割は軽くしゃくる
+                depth = A["scoop"] * 0.4
+                L = T(min(70, dur_ms * 0.3))
+                add(pit, t0, t0 + L, lambda t: -depth * (1 - ease((t - t0) / L)))
             elif iv <= -3:
-                a = A["over"] * min(0.18, 0.04 * -iv)
-                L = T(min(120, dur_ms * 0.6))
-                add(pit, t0, t0 + L, lambda t: -a * math.sin(math.pi * (t - t0) / L))
+                lag = A["trans"] * min(1.0, 0.15 * -iv)
+                L = T(min(70, dur_ms * 0.4))
+                add(pit, t0, t0 + L, lambda t: lag * (1 - ease((t - t0) / L)))
+            elif iv < 0 and prev["tick"] + prev["dur"] >= t0 - T(30):
+                ant, und = A["trans"] * min(0.6, 0.25 * -iv), A["trans"] * min(0.3, 0.12 * -iv)
+                La, Lu = T(min(50, dur_ms * 0.3)), T(min(50, dur_ms * 0.4))
+                add(pit, t0 - La, t0, lambda t: iv / abs(iv) * ant * ease((t - (t0 - La)) / La))
+                add(pit, t0, t0 + Lu, lambda t: -und * (1 - ease((t - t0) / Lu)))
 
             fall_len = 0
-            if last:
-                fall, fall_len = (1.5, T(110)) if dur_ms >= 300 else (0.7, T(60))
-                fall *= A["fall"]
+            if last and A["fall"]:
+                fall_len = T(40 if dur_ms < 300 else 50)
+                fall = A["fall"] * (0.5 + 0.5 * rnd.random())
                 fs = t1 - fall_len
-                add(pit, fs, t1, lambda t: -fall * ease((t - fs) / fall_len) ** 1.5)
+                add(pit, fs, t1, lambda t: -fall * ease((t - fs) / fall_len))
 
-            if dur_ms >= 450:
-                onset = t0 + max(T(200), d * (0.35 if last else 0.4))
+            if dur_ms >= 250:
+                long_ = dur_ms >= 450
+                onset = t0 + (max(T(120), d * 0.15) if long_ else d * 0.3)
                 v_end = t1 - fall_len
-                fade = T(260)
-                depth = A["vib"] * (0.40 if last else 0.30) * (1 + rnd.uniform(-0.12, 0.12))
-                r0 = 5.6 + rnd.uniform(-0.2, 0.2)
-                phase = 0.0
+                fade = T(220 if long_ else 120)
+                depth = A["vib"] * ((0.2 if last else 0.17) if long_ else 0.06) * (1 + rnd.uniform(-0.1, 0.1))
+                r0 = 5.85 + rnd.uniform(-0.15, 0.15)
+                phase = rnd.uniform(0, 0.5)
                 prev_t = onset
                 for t in range(int(onset), int(v_end)):
                     x = (t - onset) / max(1, v_end - onset)
-                    rate = r0 + 0.4 * x
-                    phase += 2 * math.pi * rate * (t - prev_t) / TPQ * 60 / bpm
+                    phase += 2 * math.pi * (r0 + 0.3 * x) * (t - prev_t) / TPQ * 60 / bpm
                     prev_t = t
-                    env = ease((t - onset) / fade) * (1 - ease((t - (v_end - T(40))) / T(40)))
+                    env = ease((t - onset) / fade) * (0.75 + 0.25 * x) * (1 - ease((t - (v_end - T(40))) / T(40)))
                     if 0 <= t <= end:
                         pit[t] += depth * env * math.sin(phase)
 
-            # --- DYN: 句の山なり＋高さ＋句末のしぼり ---
+            # --- DYN ---
             hgt = (n["midi"] - lo) / max(1, hi - lo)
+            # 拍の強さで音ごとに起伏を付ける（表拍 +、8分裏 −、16分裏 −−）
+            pos_b = t0 % TPQ
+            beat = (3 if t0 % (TPQ * 2) == 0 else 2) if pos_b == 0 else (-2 if pos_b == TPQ // 2 else -4)
+            beat += rnd.uniform(-1.5, 1.5)
 
-            def dyn_f(t, t0=t0, d=d, last=last, hgt=hgt, dur_ms=dur_ms):
+            def dyn_f(t, t0=t0, d=d, last=last, hgt=hgt, dur_ms=dur_ms, beat=beat):
                 pos = (t - p_start) / span
-                v = -6 + 10 * math.sin(math.pi * min(1, pos * 1.15)) + 8 * hgt
+                # 手本: 句頭は平均より +5、句末も +3（絞らない）、最高音は平均並み、句の中の幅 32
+                v = 5 * (1 - math.sin(math.pi * pos)) + 1 * hgt + beat
                 if dur_ms > 600 and not last:
-                    v += 5 * (t - t0) / d
+                    v += 4 * ease((t - t0) / d)
                 if last:
-                    v -= 14 * ease(((t - t0) / d - 0.45) / 0.55)
-                if t0 % (TPQ * 4) == 0 and t - t0 < T(60):
-                    v += 3
+                    v -= 2 * ease(((t - t0) / d - 0.5) / 0.5)
                 return v * A["dyn"]
 
             add(dyn, t0, t1, dyn_f)
             if last:
-                add(bre, t0 + d * 0.5, t1, lambda t, t0=t0, d=d: A["bre"] * 38 * ease(((t - t0) / d - 0.5) / 0.5))
+                add(bre, t0 + d * 0.5, t1, lambda t, t0=t0, d=d: A["bre"] * 50 * ease(((t - t0) / d - 0.5) / 0.5))
             if n["midi"] == hi:
                 add(bri, t0, t1, lambda t: 8)
+
+    # 微細な揺れ: 10Hz 未満の正弦の和、±4 セント前後
+    comps = [(rnd.uniform(2, 9), rnd.uniform(0, 2 * math.pi)) for _ in range(4)]
+    for t in range(end + 1):
+        s = t / TPQ * 60 / bpm
+        pit[t] += A["fine"] * 0.02 * sum(math.sin(2 * math.pi * f * s + p) for f, p in comps)
+
+    if A["tail"]:
+        notes = tail_breaths(notes, bpm, rnd)
 
     def events(arr, step, scale, lo, hi, rest):
         """step tick ごとに量子化し、値が変わった所だけ点にする（PIT 等は次の点まで値を保つ）。"""
