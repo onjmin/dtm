@@ -116,10 +116,11 @@ if __name__ == "__main__":
     ap.add_argument("--boot", type=float, default=6.0, help="画面を開いてからエンジンが起きるまで待つ秒数")
     ap.add_argument("--tune", action="store_true", help="tune.py の調声を付けてから歌わせる（params の無い JSON 用）")
     ap.add_argument("--seed", type=int, default=1, help="調声のビブラートの揺らぎの種")
+    ap.add_argument("--style", default="yuhi", help="調声の型（tune.STYLES）: yuhi=夕日坂の調声版、deco=DECO*27 のまっすぐな調声")
     a = ap.parse_args()
     song = json.load(open(a.song, encoding="utf-8"))
     if a.tune:
         import tune
 
-        song = tune.tune(song, a.seed)
+        song = tune.tune(song, a.seed, style=a.style)
     render(song, a.out, boot=a.boot)

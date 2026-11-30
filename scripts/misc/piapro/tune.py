@@ -108,11 +108,34 @@ def tail_breaths(notes, bpm, rng):
     return out
 
 
-def tune(song, seed=1, amt=None):
-    """amt: 各技法の強さの倍率 {"scoop","trans","fall","vib","dyn","bre","fine"}。
-    "tail","devoice","delay","vel" は 0 で音符の手直しを切る。"""
+# V4X Solid が PIT なしで描く移り（夕日坂の調声なし版の書き出しから実測）。境目の -100ms から +150ms まで
+# 10ms おき、前の音 0・次の音 1。上行は境目から動いて 80ms で 8 割、下行は 90ms 前から動き出す。
+ENG_UP = [0, 0, 0, 0, 0, 0, 0, 0, .03, .05, .11, .16, .22, .32, .37, .51, .68, .79, .84, .84, .89, .89, .93, .95, .95, .97]
+ENG_DOWN = [.04, .08, .08, .11, .15, .17, .22, .27, .31, .36, .42, .5, .59, .63, .68, .77, .82, .86, .86, .91, .91, .91, .95, .95, .95, 1]
+# 句末の音は切れる前の 150ms で 0.3〜0.4 半音ずり下がる（同じく実測）
+ENG_END = [0, 0, 0, .1, .1, .1, .1, .1, .1, .2, .2, .2, .2, .2, .2]
+
+# 手本ごとの量。deco = DECO*27「ゴーストルール」本人の調声を録音から測った形（2026-11-30）:
+# 長い音でも揺れ 22 セント（ビブラートなし）・句頭のしゃくりなし・移りは 2 度 23ms・跳躍 81ms・着いて +0.1 半音・句末も下げない。snap などは同じ物差し（譜面なしの音高測定）で手本に揃えた
+STYLES = {
+    "yuhi": {},
+    "deco": {"scoop": 0, "trans": 0, "vib": 0, "fine": 1.3, "snap": 0.6, "over": 0.06, "hold_end": 0.8, "delay": 0},
+}
+
+
+def _table(tab, t_ms):
+    x = (t_ms + 100) / 10
+    i = max(0, min(len(tab) - 2, int(x)))
+    f = min(1, max(0, x - i))
+    return tab[i] * (1 - f) + tab[i + 1] * f
+
+
+def tune(song, seed=1, amt=None, style="yuhi"):
+    """amt: 各技法の強さの倍率 {"scoop","trans","fall","vib","dyn","bre","fine","snap","over","hold_end"}。
+    "tail","devoice","delay","vel" は 0 で音符の手直しを切る。style は STYLES の名前（amt が上書きする）。"""
     A = {"scoop": 1.0, "trans": 1.0, "fall": 0, "vib": 1.0, "dyn": 3.0, "bre": 1.0, "fine": 1.0,
-         "tail": 0, "devoice": 0, "delay": 1, "vel": 1, **(amt or {})}
+         "snap": 0, "over": 0, "hold_end": 0,
+         "tail": 0, "devoice": 0, "delay": 1, "vel": 1, **STYLES[style], **(amt or {})}
     rnd = random.Random(seed)
     bpm = song["bpm"]
     notes = kana_ph.fill_phonemes([dict(n) for n in sorted(song["notes"], key=lambda n: n["tick"])])
@@ -169,6 +192,18 @@ def tune(song, seed=1, amt=None):
                 La, Lu = T(min(50, dur_ms * 0.3)), T(min(50, dur_ms * 0.4))
                 add(pit, t0 - La, t0, lambda t: iv / abs(iv) * ant * ease((t - (t0 - La)) / La))
                 add(pit, t0, t0 + Lu, lambda t: -und * (1 - ease((t - t0) / Lu)))
+
+            # エンジンの遅い移りを打ち消して素早く着かせ、着いた所で少し行き過ぎる
+            if A["snap"] and prev and abs(iv) >= 1 and prev["tick"] + prev["dur"] >= t0 - T(10):
+                tab = ENG_UP if iv > 0 else ENG_DOWN
+                lo_t = t0 - min(T(100), prev["dur"] * 0.5)
+                add(pit, lo_t, t0 + min(T(150), d * 0.6),
+                    lambda t: A["snap"] * (1 if abs(iv) >= 3 else 0.8) * iv * (((t >= t0) - _table(tab, (t - t0) / TPQ * 60 / bpm * 1000))))
+            if A["over"] and prev and abs(iv) >= 1:
+                Lo = T(min(90, dur_ms * 0.4))
+                add(pit, t0 + T(20), t0 + T(20) + Lo, lambda t: A["over"] * (1 if iv > 0 else -1) * math.sin(math.pi * (t - t0 - T(20)) / Lo))
+            if last and A["hold_end"] and dur_ms >= 200:
+                add(pit, t1 - T(140), t1, lambda t: A["hold_end"] * _table(ENG_END, (t - (t1 - T(140))) / TPQ * 60 / bpm * 1000 - 100) * 1.5)
 
             fall_len = 0
             if last and A["fall"]:
