@@ -96,7 +96,7 @@ def render(song, out_wav, boot=6.0, timeout=180):
     open(work + "job.lua", "w", encoding="utf-8").write(LUA % {"dir": work, "boot": boot})
     if os.path.exists(out_wav):
         os.remove(out_wav)
-    subprocess.Popen([REAPER, "-new", "-nosplash", work + "job.lua"])
+    proc = subprocess.Popen([REAPER, "-new", "-nosplash", work + "job.lua"])
     log = work + "render_log.txt"
     t0 = time.time()
     while time.time() - t0 < timeout:
@@ -105,6 +105,11 @@ def render(song, out_wav, boot=6.0, timeout=180):
             break
     else:
         sys.exit("REAPER did not finish; see " + log)
+    # 長い書き出しの後、終了の命令（40004）で閉じずに残ることがある。残ると次の書き出しが全部止まるので、自分で起こした REAPER だけ閉じる
+    try:
+        proc.wait(20)
+    except subprocess.TimeoutExpired:
+        proc.terminate()
     print(open(log).read().strip())
     print("wrote", out_wav)
 
