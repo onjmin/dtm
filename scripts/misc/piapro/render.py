@@ -25,6 +25,8 @@ import ppsf_build  # noqa: E402
 
 REAPER = r"C:\Program Files\REAPER (x64)\reaper.exe"
 TPQ = 480
+# ピアプロの出力はテンポによらず 44100/44000 倍に間延びする（等間隔の音で 1.00227、160 秒で 0.36 秒遅れた）。縮めて譜面の時刻に戻す
+SHRINK = (440, 441)
 
 LUA = r"""
 local dir = [[%(dir)s]]
@@ -110,8 +112,18 @@ def render(song, out_wav, boot=6.0, timeout=180):
         proc.wait(20)
     except subprocess.TimeoutExpired:
         proc.terminate()
+    unstretch(out_wav)
     print(open(log).read().strip())
     print("wrote", out_wav)
+
+
+def unstretch(path):
+    import soundfile as sf
+    from scipy.signal import resample_poly
+
+    sub = sf.info(path).subtype
+    x, sr = sf.read(path, always_2d=True)
+    sf.write(path, resample_poly(x, *SHRINK, axis=0), sr, subtype=sub)
 
 
 if __name__ == "__main__":
