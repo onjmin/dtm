@@ -9,6 +9,7 @@
  */
 
 import Module from "node:module";
+import { UNITS_PER_SEMITONE } from "../../src/audio/tuning";
 
 // `src/voice/lyrics.ts` は @onjmin/koe（ブラウザ専用）を読むので、名前解決だけ空スタブへ差し替える。
 type Loader = { _load: (request: string, ...rest: unknown[]) => unknown };
@@ -401,7 +402,7 @@ console.log("--- 読み込んだ曲のトラックへ当てる ---");
 		stepsPerBar: STEPS_PER_BAR,
 		keyCount: 88,
 		pitchRangeStart: 0,
-		unitsPerRow: 31,
+		unitsPerRow: UNITS_PER_SEMITONE,
 		keyHeight: 12,
 		stepWidth: 2,
 		edo: 12,
@@ -416,9 +417,13 @@ console.log("--- 読み込んだ曲のトラックへ当てる ---");
 	core.setLoadMode(true);
 	// 4小節ぶんの8分音符（単音）。
 	for (let i = 0; i < 32; i++)
-		core.addNote(i * (STEPS_PER_BAR / 8), 60 * 31 + (i % 5) * 31 * 2, {
-			noteLengthSteps: STEPS_PER_BAR / 8,
-		});
+		core.addNote(
+			i * (STEPS_PER_BAR / 8),
+			(60 + (i % 5) * 2) * UNITS_PER_SEMITONE,
+			{
+				noteLengthSteps: STEPS_PER_BAR / 8,
+			},
+		);
 	core.setLoadMode(false);
 	const notes = core.getNotes();
 	check(
@@ -444,8 +449,12 @@ console.log("--- 読み込んだ曲のトラックへ当てる ---");
 
 	const chordCore = newCore();
 	chordCore.setLoadMode(true);
-	chordCore.addNote(0, 60 * 31, { noteLengthSteps: STEPS_PER_BAR / 4 });
-	chordCore.addNote(0, 64 * 31, { noteLengthSteps: STEPS_PER_BAR / 4 });
+	chordCore.addNote(0, 60 * UNITS_PER_SEMITONE, {
+		noteLengthSteps: STEPS_PER_BAR / 4,
+	});
+	chordCore.addNote(0, 64 * UNITS_PER_SEMITONE, {
+		noteLengthSteps: STEPS_PER_BAR / 4,
+	});
 	chordCore.setLoadMode(false);
 	check(
 		!isMonophonic(chordCore.getNotes()),

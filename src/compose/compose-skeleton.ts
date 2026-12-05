@@ -9,7 +9,7 @@
  * 骨格 → 調 → 楽器 → 楽句ごとのフレーズ → アルペジオの形・強さ。
  */
 
-import type { Units } from "../audio/tuning";
+import { fifthEdo, type Units } from "../audio/tuning";
 import { semitonesToUnits } from "../chord/chords";
 import { DRUM_PATTERNS, NO_DRUM_PATTERN } from "../instruments/drum-config";
 import {
@@ -76,7 +76,7 @@ export const composeSkeleton = (
 		throw new Error("composeSkeleton: 使える骨格が1つも無い");
 	const rnd = options.random ?? Math.random;
 	const stepsPerBar = options.stepsPerBar;
-	const edo = options.edo === 31 ? 31 : 12;
+	const edo = fifthEdo(options.edo);
 	const scaleStep = (v: number): number =>
 		Math.max(1, Math.round((Math.abs(v) * stepsPerBar) / BASE_STEPS_PER_BAR)) *
 		Math.sign(v);

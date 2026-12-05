@@ -42,7 +42,11 @@ import {
 	type Sequencer,
 } from "../audio/sequencer";
 import {
+	type Edo,
+	fifthEdo,
+	normalizeEdo,
 	pitchV1ToUnits,
+	tuningLabel,
 	UNITS_PER_OCTAVE,
 	UNITS_PER_SEMITONE,
 	type Units,
@@ -896,22 +900,27 @@ const AUDIO_INFO_HTML = `
 const EDO_INFO_HTML = `
 <div class="dtm-modal-section">
   <p><strong>音律</strong>は1オクターブを何等分するかの設定です。曲全体に効きます（トラックごと・小節ごとには変えられません）。</p>
-  <p><strong>12平均律</strong>が通常のピアノと同じ調律です。<strong>31平均律</strong>は1オクターブを31等分し、ピアノには無い音（微分音）が使えます。</p>
-  <p style="margin-top:8px;"><strong>31平均律の特徴</strong></p>
+  <p><strong>12平均律</strong>が通常のピアノと同じ調律です。ほかの平均律では、ピアノには無い音（微分音）が使えます。</p>
   <ul>
-    <li>長3度が純正にごく近く（誤差0.8セント）、<strong>和音が12平均律より綺麗に響きます</strong>。</li>
-    <li>ピアノに無い音が使えます。中立3度（長短どちらでもない3度）、自然7度（バーバーショップの響き）など。</li>
-    <li>C♯ と D♭ が<strong>別の音</strong>になります（12平均律では同じ音）。</li>
+    <li><strong>16</strong> … 5度が低く、長調と短調が裏返って聞こえます（<code>#</code> が音を下げます）。</li>
+    <li><strong>17</strong> … 短3度が狭く暗い響き。長短の中間の3度があります。C♯ が D♭ より高くなります。</li>
+    <li><strong>19</strong> … 短3度がほぼ純正。C♯ と D♭ が別の音になります。</li>
+    <li><strong>22</strong> … 7倍音を含む和音が綺麗に響きます。<code>#</code> は3段ぶん上がります。</li>
+    <li><strong>24</strong> … 12平均律の半音をさらに半分にした四分音。</li>
+    <li><strong>31</strong> … 長3度が純正にごく近く（誤差0.8セント）、中立3度・自然7度が使えます。</li>
+    <li><strong>ボーレン＝ピアース</strong> … オクターブの代わりに3倍音を13等分した音階（1段146セント）。オクターブがありません。</li>
   </ul>
   <p style="margin-top:8px;"><strong>MMLでの書き方</strong></p>
-  <p><code>#edo=31</code> を宣言します。臨時記号は4つ使い分けます。</p>
+  <p><code>#edo=17</code> のように宣言します（ボーレン＝ピアースは <code>#edo=bp</code>）。臨時記号は4つ使い分けます。</p>
   <ul>
-    <li><code>#</code> … 半音上げ（2度）　<code>-</code> … 半音下げ（2度）</li>
-    <li><code>+</code> … 微分音1つ上げ（1度）　<code>_</code> … 微分音1つ下げ（1度）</li>
+    <li><code>#</code> … シャープ　<code>-</code> … フラット（何段動くかは音律で決まります。31平均律は2段）</li>
+    <li><code>+</code> … 1段上げ　<code>_</code> … 1段下げ（微分音）</li>
   </ul>
   <p>例: <code>#edo=31 @0 o4 c c+ c# d- d_ d;</code></p>
+  <p>ボーレン＝ピアースの幹音は <code>c d e f g h j a b</code> の9つで、<code>o</code> は3倍音ごとに1つ進みます。</p>
   <p style="margin-top:8px;"><small>12平均律では4記号とも従来通りの意味（シャープ2つ・フラット2つ）になるので、既存の曲の解釈は変わりません。</small></p>
-  <p style="margin-top:8px;"><small>切り替えると、既存の音符は新しい音律の格子へ丸められます。12→31 は最大19セントの移動で元に戻せますが、<strong>31→12 は最大48セント動き、12平均律に無い音は失われます</strong>。</small></p>
+  <p style="margin-top:8px;"><small>切り替えると、既存の音符は新しい音律の格子へ丸められます。12平均律から24・31平均律へは元に戻せますが、<strong>それ以外の切り替えでは、切り替え先に無い音は失われます</strong>。</small></p>
+  <p style="margin-top:8px;"><small>自動作曲と和音は五度圏で音を決めます。ボーレン＝ピアースでは12平均律で作った音を近い段へ丸めて置きます。</small></p>
 </div>
 `;
 
@@ -971,7 +980,7 @@ const HELP_INFO_HTML = `
     <button class="dtm-btn dtm-btn--ghost" data-dtm-help="ust">UST(UTAU)</button>
     <button class="dtm-btn dtm-btn--ghost" data-dtm-help="mml">MMLの書き方</button>
     <button class="dtm-btn dtm-btn--ghost" data-dtm-help="loop">ループ再生</button>
-    <button class="dtm-btn dtm-btn--ghost" data-dtm-help="edo">音律(31平均律)</button>
+    <button class="dtm-btn dtm-btn--ghost" data-dtm-help="edo">音律(微分音)</button>
   </div>
 </div>
 `;
@@ -1714,9 +1723,9 @@ export const mountDAW = (
 	/**
 	 * ピッチ(units)を現在の音律の格子へ丸める。
 	 *
-	 * MIDIは12平均律のノート番号しか持たないため、31平均律の曲へ取り込むと格子から
-	 * 外れる。そのまま置くと12平均律と31平均律の音が同居してしまうので、入口で丸める。
-	 * 12→31 の方向なので移動量は最大19.4セントで、元の位置へも戻せる。
+	 * MIDIは12平均律のノート番号しか持たないため、ほかの音律の曲へ取り込むと格子から
+	 * 外れる。そのまま置くと2つの音律の音が同居してしまうので、入口で丸める。
+	 * 五度圏を持たない音律（bp）へ置く自動作曲・和音の音もここで丸める。
 	 */
 	const snapToEdoGrid = (u: Units): Units => {
 		const upr = renderConfig.unitsPerRow ?? UNITS_PER_SEMITONE;
@@ -1728,8 +1737,8 @@ export const mountDAW = (
 	 * units）ので、変わるのは格子の刻みと綴りだけ。音域は units で固定してあるため、段数は
 	 * 音律から導出される。
 	 */
-	const applyEdo = (edo: number, opts?: { snap?: boolean }): void => {
-		const next = edo === 31 ? 31 : 12;
+	const applyEdo = (edo: Edo, opts?: { snap?: boolean }): void => {
+		const next = normalizeEdo(edo);
 		if (renderConfig.edo === next) return;
 		const upr = unitsPerRow(next);
 		renderConfig.edo = next;
@@ -2987,7 +2996,7 @@ export const mountDAW = (
 						const orig = selectedOriginal.find((o) => o.id === note.id);
 						if (!orig) continue;
 						const newPitch = units(orig.pitch + deltaPitch);
-						// units（1/372オクターブ）の音域で判定する。半音の 0-127 ではない。
+						// unitsの音域で判定する。半音の 0-127 ではない。
 						if (newPitch >= PITCH_RANGE_START && newPitch <= PITCH_RANGE_END)
 							active.core.moveNote(
 								note.id,
@@ -3774,7 +3783,7 @@ export const mountDAW = (
 						fromStep,
 						secondsPerStep,
 						gate: (lt.gate ?? DEFAULT_GATE) / 100,
-						// オクターブシフトを units 換算でピッチへ加算（1オクターブ = 372 units）
+						// オクターブシフトを units 換算でピッチへ加算
 						octaveShiftUnits: (lt.octave ?? 0) * UNITS_PER_OCTAVE,
 					});
 					return {
@@ -6688,16 +6697,20 @@ export const mountDAW = (
 		refs.ignoreChordHeavyToggle.addEventListener("change", notifyViewState);
 
 		refs.edoSelect.addEventListener("change", async () => {
-			const next = Number.parseInt(refs.edoSelect.value, 10) === 31 ? 31 : 12;
-			const prev = renderConfig.edo ?? 12;
+			const next = normalizeEdo(refs.edoSelect.value);
+			const prev = normalizeEdo(renderConfig.edo);
 			if (next === prev) return;
 			const hasNotes = trackStates.some((t) => t.core.getNotes().length > 0);
-			// 31→12 はノートが最大48.4セント動き、中立3度のような31平均律固有の音が
-			// 12平均律の隣の音に潰れて戻せない。ノートがあるときだけ確認を取る。
-			if (next === 12 && prev === 31 && hasNotes) {
+			// 12平均律から細かい平均律（24・31 など）へは元の位置へ戻せるが、それ以外の切り替えは
+			// 音符が新しい格子の隣の音へ潰れて戻せない。ノートがあるときだけ確認を取る。
+			const lossless =
+				typeof next === "number" &&
+				typeof prev === "number" &&
+				next % prev === 0;
+			if (!lossless && prev !== 12 && hasNotes) {
 				const okToDrop = await showConfirmModal(
-					"31平均律から12平均律へ戻すと、音符が最大48セント（半音の約半分）動きます。<br>" +
-						"12平均律に無い音（中立3度など）は近い音に潰れ、<strong>元には戻せません</strong>。<br>切り替えますか？",
+					`${tuningLabel(prev)}から${tuningLabel(next)}へ切り替えると、音符が新しい音律の近い音へ動きます。<br>` +
+						"切り替え先に無い音（中立3度など）は近い音に潰れ、<strong>元には戻せません</strong>。<br>切り替えますか？",
 					{
 						title: "音律の確認",
 						yes: "切り替える",
@@ -6711,14 +6724,17 @@ export const mountDAW = (
 			}
 			overlayDuring(() => {
 				applyEdo(next, { snap: true });
-				// 31平均律は1オクターブの段数が12平均律の約2.58倍（31/12）になるので、
-				// 縦ズームをそのままにすると1段の高さが極端に潰れる／間延びする。
-				// 12→31は半分、31→12は倍に振り直し、見た目の1段の高さを揃える。
-				if (next === 31 && prev === 12) {
-					zoomY = Math.max(50, Math.round(zoomY / 2 / 25) * 25);
-				} else if (next === 12 && prev === 31) {
-					zoomY = Math.min(200, Math.round((zoomY * 2) / 25) * 25);
-				}
+				// 段数が大きく変わる切り替え（12⇄31 は約2.58倍）で縦ズームをそのままにすると
+				// 1段の高さが極端に潰れる／間延びする。段数の比を2の冪へ丸めて振り直す
+				// （12→31 は半分、31→12 は倍。12→17 のような近い音律は変えない）。
+				const zoomShift = Math.round(
+					Math.log2(unitsPerRow(next) / unitsPerRow(prev)),
+				);
+				if (zoomShift !== 0)
+					zoomY = Math.max(
+						50,
+						Math.min(200, Math.round((zoomY * 2 ** zoomShift) / 25) * 25),
+					);
 				applyZoomY();
 				// 段数が変わるので、切替前に見ていた高さのまま留まらないよう中央へ寄せ直す
 				const first = getFirstDetectedPitch();
@@ -7628,7 +7644,7 @@ export const mountDAW = (
 			track.core.clearNotesWithoutHistory();
 			track.core.beginBatch();
 			for (const n of notes) {
-				track.core.addNote(n.startStep, n.pitchUnits, {
+				track.core.addNote(n.startStep, snapToEdoGrid(n.pitchUnits), {
 					noteLengthSteps: Math.max(1, n.durationSteps),
 					velocity: n.velocity,
 				});
@@ -7690,7 +7706,7 @@ export const mountDAW = (
 				const seed = (Math.random() * 0x100000000) >>> 0;
 				const song = composeSong({
 					stepsPerBar: renderConfig.stepsPerBar,
-					edo: renderConfig.edo,
+					edo: fifthEdo(renderConfig.edo),
 					sections,
 					template: tmpl,
 					baseKey,
@@ -7720,7 +7736,7 @@ export const mountDAW = (
 					track.core.clearNotesWithoutHistory();
 					track.core.beginBatch();
 					for (const n of notes) {
-						track.core.addNote(n.startStep, n.pitchUnits, {
+						track.core.addNote(n.startStep, snapToEdoGrid(n.pitchUnits), {
 							noteLengthSteps: Math.max(1, n.durationSteps),
 							velocity: n.velocity,
 						});
@@ -7740,7 +7756,7 @@ export const mountDAW = (
 					// セクションでどの奏法で鳴らすかは曲ごとに引く（compose.ts の編曲プラン）。ここはそれを
 					// トラックへ写すだけ。
 					const layers = buildAdvancedLayers(song, {
-						edo: renderConfig.edo,
+						edo: fifthEdo(renderConfig.edo),
 						stepsPerBar: renderConfig.stepsPerBar,
 						preset:
 							INSTRUMENT_PRESETS[currentInstrument] ?? INSTRUMENT_PRESETS.piano,
@@ -8215,7 +8231,7 @@ export const mountDAW = (
 				track.core.beginBatch();
 				const removed = clearRangeOn(track, fromStep, toStep);
 				for (const n of notes)
-					track.core.addNote(n.startStep, n.pitchUnits, {
+					track.core.addNote(n.startStep, snapToEdoGrid(n.pitchUnits), {
 						noteLengthSteps: Math.max(1, n.durationSteps),
 						velocity: n.velocity,
 					});
@@ -8228,7 +8244,7 @@ export const mountDAW = (
 			stop();
 			overlayDuring(() => {
 				const spb = renderConfig.stepsPerBar;
-				const edo = renderConfig.edo === 31 ? 31 : 12;
+				const edo = fifthEdo(renderConfig.edo);
 				const { startBar, bars } = fillRangeOf();
 				const kind = fillKindOf();
 				const template = selectedComposeTemplate();

@@ -11,7 +11,9 @@
  *  - 結合後のノートが「実際に削った隙間」（`breathGapSec`）を持つこと。
  *    ノイズ経路はこの隙間を息の長さにするので、短い音符では隙間も短くなる。
  */
+
 import Module from "node:module";
+import { A4_UNITS } from "../../src/audio/tuning";
 
 // `src/voice/lyrics.ts` はブラウザ専用の @onjmin/koe を読むので、名前解決だけ空スタブへ差し替える
 // （check-lyrics-fade.ts と同じ手口）。
@@ -30,8 +32,10 @@ const {
 	pickBreathAlias,
 	pickBreathSample,
 	breathPeakPosition,
-} = require("../../src/voice/lyrics") as typeof import("../../src/voice/lyrics");
-const { units } = require("../../src/audio/tuning") as typeof import("../../src/audio/tuning");
+} =
+	require("../../src/voice/lyrics") as typeof import("../../src/voice/lyrics");
+const { units } =
+	require("../../src/audio/tuning") as typeof import("../../src/audio/tuning");
 type TieSourceNote = import("../../src/voice/lyrics").TieSourceNote;
 type PhonemeEntry = import("@onjmin/koe").PhonemeEntry;
 
@@ -209,7 +213,7 @@ const notesOf = (durations: number[]): TieSourceNote[] => {
 		const n: TieSourceNote = {
 			startStep: step,
 			durationSteps: d,
-			pitchUnits: units(2139),
+			pitchUnits: A4_UNITS,
 		};
 		step += d;
 		return n;

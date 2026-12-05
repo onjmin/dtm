@@ -121,7 +121,7 @@ export type AccompRealizedNote = {
 export type AccompRealized = {
 	bars: number;
 	stepsPerBar: number;
-	edo: 12 | 31;
+	edo: number;
 	/**
 	 * @0 の色の線を置いたか（`RealizeAccompInput.colorLine`）。true なら関門「継ぎ目」は、最終小節の
 	 * sus4 の4度→3度（2拍ずつ）を必ず求める（ループの閉じ方⑤）。
@@ -152,7 +152,7 @@ export type RealizeAccompInput = {
 	/** 既定 192。16 の倍数でなければ例外。 */
 	stepsPerBar?: number;
 	/** 既定 12。 */
-	edo?: 12 | 31;
+	edo?: number;
 	/** @0 の色の線。既定 true。 */
 	colorLine?: boolean;
 };
@@ -1222,7 +1222,7 @@ export const realizeAccomp = (input: RealizeAccompInput): AccompRealized => {
  */
 export const accompTracksFromNotes = (
 	notes: Readonly<Record<AccompSlot, readonly AccompRealizedNote[]>>,
-	opts: { stepsPerBar: number; edo: 12 | 31; rootShift: number },
+	opts: { stepsPerBar: number; edo: number; rootShift: number },
 ): [AccompTrack, AccompTrack, AccompTrack, AccompTrack] => {
 	const { stepsPerBar, edo, rootShift } = opts;
 	const shiftUnits = semitonesToUnits(rootShift, edo);

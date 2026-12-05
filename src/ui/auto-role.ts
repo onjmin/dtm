@@ -80,7 +80,7 @@ export const computeAutoRoleStats = (
 
 /** ベース・伴奏と決まるトラック（主旋律の候補から外す側）。 */
 const fixedRole = (stats: AutoRoleStats): AutoRole | null => {
-	// avgPitch は units（1/372オクターブ）。半音の数値と直接比べないこと。
+	// avgPitch は units。半音の数値と直接比べないこと。
 	if (stats.avgPitch < AUTO_ROLE_BASS_UNITS) return "bass"; // C3未満 = 低音域
 	// 白玉の和音（ブロックコード）
 	if (stats.maxPoly >= 2 && stats.avgDur >= AUTO_ROLE_STEPS_PER_BEAT)

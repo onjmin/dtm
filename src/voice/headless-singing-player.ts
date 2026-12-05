@@ -165,7 +165,7 @@ export const playSingingMML = async (
 					fromStep,
 					secondsPerStep,
 					gate: (lt.gate ?? DEFAULT_GATE) / 100,
-					// オクターブシフトを units 換算でピッチへ加算（1オクターブ = 372 units）
+					// オクターブシフトを units 換算でピッチへ加算
 					octaveShiftUnits: (lt.octave ?? 0) * UNITS_PER_OCTAVE,
 				},
 			);

@@ -8,7 +8,14 @@
  * `collectLyrics` 指定時は解析済みの歌詞トラック辞書も併せて返す。
  */
 
-import { type Units, units } from "../audio/tuning";
+import {
+	type Edo,
+	isSupportedTuning,
+	normalizeEdo,
+	octaveStepToUnits,
+	tuningOf,
+	type Units,
+} from "../audio/tuning";
 import {
 	formatDrumRest,
 	formatDrumScene,
@@ -23,17 +30,6 @@ import {
 import type { LyricTrack } from "../types";
 import { DEFAULT_STEPS_PER_BAR, MAX_SONG_BARS, MML_END_MARKER } from "../types";
 import { parseLyrics, stripCustomVocals, stripLyrics } from "../voice/lyrics";
-
-/**
- * 幹音のオクターブ内位置（格子ステップ）。音律ごとに持つ。
- * 31平均律の `5 5 3 5 5 5 3` は、12平均律の `2 2 1 2 2 2 1` と同じ全音/半音の構造。
- */
-const NATURAL_STEPS: Record<number, Record<string, number>> = {
-	12: { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 },
-	31: { c: 0, d: 5, e: 10, f: 13, g: 18, a: 23, b: 28 },
-};
-/** 幹音の文字かどうか（音律に依らず c-b の7文字）。 */
-const isNatural = (ch: string): boolean => Object.hasOwn(NATURAL_STEPS[12], ch);
 
 /**
  * 値を [lo, hi] にクリップする。範囲外の値でプレイヤーが暴走しないための保険。
@@ -107,10 +103,11 @@ export type MmlMeta = {
 	/** DAWの動作モード（simple | advanced） */
 	mode?: "simple" | "advanced";
 	/**
-	 * 曲全体の音律（1オクターブの分割数）。`#edo=31` で埋め込む。省略時は12（12平均律）。
+	 * 曲全体の音律。`#edo=31`（1オクターブの分割数）か `#edo=bp`（ボーレン＝ピアース）で
+	 * 埋め込む。省略時は12（12平均律）。
 	 * 12と31のみ対応。音律は曲単位で、トラックや小節では変えられない。
 	 */
-	edo?: number;
+	edo?: Edo;
 	/**
 	 * トラックごとの個別楽器名（GM楽器名）。`#t<n>inst=<名前>` で埋め込む。
 	 * 省略されたトラックはプリセットが適用される。
@@ -380,9 +377,9 @@ export const parseMmlMeta = (mml: string): MmlMeta => {
 				meta.mode = m[2];
 			}
 		} else if (key === "edo") {
-			// 対応するのは12と31のみ。未知の値は無視して既定(12)のままにする。
-			const e = Number.parseInt(m[2], 10);
-			if (e === 12 || e === 31) meta.edo = e;
+			// 使えない値は無視して既定(12)のままにする。
+			const e = m[2].toLowerCase() === "bp" ? "bp" : Number(m[2]);
+			if (isSupportedTuning(e)) meta.edo = e;
 		} else if (key === "loop") {
 			const v = m[2].toLowerCase();
 			meta.loop = v === "on" || v === "1" || v === "true";
@@ -675,7 +672,7 @@ export type MMLNotePlacement = {
 	/** 0:melody 1:submelody 2:bass 3:chord */
 	trackIndex: number;
 	startStep: number;
-	/** 1/372オクターブ単位（{@link Note.pitchUnits} と同じ）。 */
+	/** units（{@link Note.pitchUnits} と同じ）。 */
 	pitchUnits: Units;
 	durationSteps: number;
 	/** v コマンドで指定されたベロシティ（0-127、既定100） */
@@ -814,11 +811,13 @@ export const parseMML = (
 		.trim();
 
 	// 音律（曲単位）。宣言が無ければ12平均律。
-	const edo = meta.edo === 31 ? 31 : 12;
-	const naturals = NATURAL_STEPS[edo];
-	const unitsPerStep = 372 / edo;
-	// クロマチック半音は何格子ステップか。12平均律では1、31平均律では2。
-	const chromaticStep = edo === 31 ? 2 : 1;
+	const edo = normalizeEdo(meta.edo);
+	const tuning = tuningOf(edo);
+	const naturals = tuning.naturals;
+	const isNatural = (ch: string): boolean => Object.hasOwn(naturals, ch);
+	// `#`/`-` と `+`/`_` が何格子ステップか。12平均律ではどちらも1、31平均律では2と1。
+	const chromaticStep = tuning.chroma;
+	const microStep = tuning.micro;
 
 	// 3. @(\d+) で分割
 	const parts = fullMML.split(/(@\d+)/).filter((p) => p.trim().length > 0);
@@ -894,7 +893,7 @@ export const parseMML = (
 		 *
 		 *   `#` `+`(12平均律) … クロマチック半音上げ
 		 *   `-`               … クロマチック半音下げ
-		 *   `+`(31平均律)     … 格子1ステップ上げ（微分音）
+		 *   `+`(12平均律以外) … 格子1ステップ上げ（微分音）
 		 *   `_`               … 格子1ステップ下げ（微分音）
 		 *
 		 * 12平均律ではクロマチック半音＝1格子ステップなので4記号すべてが従来の意味に潰れ、
@@ -906,8 +905,8 @@ export const parseMML = (
 				const a = body[j];
 				if (a === "#") delta += chromaticStep;
 				else if (a === "-") delta -= chromaticStep;
-				else if (a === "+") delta += edo === 31 ? 1 : chromaticStep;
-				else if (a === "_") delta -= edo === 31 ? 1 : chromaticStep;
+				else if (a === "+") delta += microStep;
+				else if (a === "_") delta -= microStep;
 				else break;
 				j++;
 			}
@@ -1010,9 +1009,7 @@ export const parseMML = (
 						let pitchSteps = naturals[c];
 						j++;
 						pitchSteps += readAccidentals();
-						chordNotes.push(
-							units((octave + 1) * 372 + pitchSteps * unitsPerStep),
-						);
+						chordNotes.push(octaveStepToUnits(octave, pitchSteps, edo));
 					} else if (c === ">") {
 						octave = Math.min(8, octave + 1);
 						j++;
@@ -1069,7 +1066,7 @@ export const parseMML = (
 						let pitchSteps = naturals[c];
 						j++;
 						pitchSteps += readAccidentals();
-						const pitch = units((octave + 1) * 372 + pitchSteps * unitsPerStep);
+						const pitch = octaveStepToUnits(octave, pitchSteps, edo);
 						items.push({
 							pitch,
 							weight: parseLength(),
@@ -1140,7 +1137,7 @@ export const parseMML = (
 				let pitchSteps = naturals[ch];
 				j++;
 				pitchSteps += readAccidentals();
-				const midiPitch = units((octave + 1) * 372 + pitchSteps * unitsPerStep);
+				const midiPitch = octaveStepToUnits(octave, pitchSteps, edo);
 				const steps = parseLength();
 				recordContributor();
 				placements.push({

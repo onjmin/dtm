@@ -1,8 +1,13 @@
 import {
+	type Edo,
+	fifthEdo,
+	semitoneToStep,
+	snapToTuning,
 	UNITS_PER_OCTAVE,
 	UNITS_PER_SEMITONE,
 	type Units,
 	units,
+	unitsPerStep,
 } from "../audio/tuning";
 import { PITCH_RANGE_END, PITCH_RANGE_START } from "../types";
 import type { MMLCore } from "./mml-core";
@@ -13,14 +18,6 @@ const SCALES = [
 	[0, 2, 4, 7, 9], // Pentatonic Major
 ];
 
-/**
- * 12平均律の半音 → 31平均律（ミーントーン）の度数。
- * 三全音(6半音)だけは増4度(15)と減5度(16)に分かれるが、ここでは音階生成用なので
- * 減5度側を採る（音階の第4音の変化としては増4度が普通だが、和音の質が分からない
- * 文脈では慣習的に狭い側を選ぶ）。
- */
-const MEANTONE_STEP_BY_SEMITONE = [0, 3, 5, 8, 10, 13, 16, 18, 21, 23, 26, 28];
-
 export const generateRandomPattern = (
 	core: MMLCore,
 	options: {
@@ -28,17 +25,16 @@ export const generateRandomPattern = (
 		startStep: number;
 		pitchRangeStart: number;
 		/** 曲の音律。省略時は12平均律。 */
-		edo?: number;
+		edo?: Edo;
 	},
 ): void => {
 	const { stepsPerBar, startStep, pitchRangeStart, edo = 12 } = options;
 	const numBars = 8;
 	const noteLength = 24; // 8分音符
-	// SCALES は12平均律の半音で書かれた音階なので、音律に応じた格子へ写す。
-	// 31平均律ではミーントーンの幹音間隔（全音5・半音3ステップ）でたどる。
-	const semitoneToStep = (semi: number): number =>
-		edo === 31 ? MEANTONE_STEP_BY_SEMITONE[semi] : semi;
-	const upr = UNITS_PER_OCTAVE / edo;
+	// SCALES は12平均律の半音で書かれた音階なので、音律に応じた格子へ写す
+	// （既定の綴りの段数でたどる。五度圏を持たない bp は12平均律の音を最寄りの段へ丸める）。
+	const chain = fifthEdo(edo);
+	const upr = unitsPerStep(chain);
 	const basePitch = pitchRangeStart + 60 * UNITS_PER_SEMITONE;
 
 	const scale = SCALES[Math.floor(Math.random() * SCALES.length)];
@@ -48,7 +44,9 @@ export const generateRandomPattern = (
 	for (let i = 0; i < 12; i++) {
 		const noteInOctave = (i - rootOffset + 12) % 12;
 		if (scale.includes(noteInOctave))
-			availablePitches.push(units(basePitch + semitoneToStep(i) * upr));
+			availablePitches.push(
+				snapToTuning(basePitch + semitoneToStep(i, chain) * upr, edo),
+			);
 	}
 
 	core.beginBatch();

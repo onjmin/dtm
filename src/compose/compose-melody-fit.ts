@@ -344,7 +344,7 @@ export const renderFittedMelody = (
 	scale: ComposeScale,
 	shiftAt: (bar: number) => number,
 	stepsPerBar: number,
-	edo: 12 | 31,
+	edo: number,
 	foldRangeAt: (bar: number) => [number, number] = (b) => [
 		shiftAt(b),
 		shiftAt(b),
@@ -414,7 +414,7 @@ export const buildArpLayer = (
 	chordProgression: string,
 	melody: ComposedNote[],
 	stepsPerBar: number,
-	edo: 12 | 31,
+	edo: number,
 	rnd: () => number,
 ): ComposedNote[] => {
 	const submelody: ComposedNote[] = [];
@@ -490,7 +490,7 @@ export const buildPadLayer = (
 	padBars: Set<number>,
 	chordAt: [string, string][],
 	stepsPerBar: number,
-	edo: 12 | 31,
+	edo: number,
 ): ComposedNote[] => {
 	const pad: ComposedNote[] = [];
 	for (const b of [...padBars].sort((x, y) => x - y)) {

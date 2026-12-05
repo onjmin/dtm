@@ -34,6 +34,10 @@
  */
 
 import Module from "node:module";
+import { UNITS_PER_OCTAVE, UNITS_PER_SEMITONE } from "../../src/audio/tuning";
+
+/** 31平均律の1段の units。 */
+const STEP31 = UNITS_PER_OCTAVE / 31;
 
 // ---- 依存: koe のスタブを入れる前に読む。禁じた読み込みがあれば例外にする ----
 type Loader = { _load: (request: string, ...rest: unknown[]) => unknown };
@@ -98,7 +102,8 @@ type AccompPlan = import("../../src/compose/compose-accomp").AccompPlan;
 type AccompRole = import("../../src/compose/compose-accomp").AccompRole;
 type AccompRegion = import("../../src/compose/compose-accomp").AccompRegion;
 type AccompGate = import("../../src/compose/compose-accomp").AccompGate;
-type AccompArpCell = import("../../src/compose/compose-accomp-tables").AccompArpCell;
+type AccompArpCell =
+	import("../../src/compose/compose-accomp-tables").AccompArpCell;
 
 const {
 	analyzeRoman,
@@ -1031,8 +1036,10 @@ section("計画の読み出し");
 // ============================================================
 // 実現（段4〜段10）
 // ============================================================
-type Realized = import("../../src/compose/compose-accomp-realize").AccompRealized;
-type RNote = import("../../src/compose/compose-accomp-realize").AccompRealizedNote;
+type Realized =
+	import("../../src/compose/compose-accomp-realize").AccompRealized;
+type RNote =
+	import("../../src/compose/compose-accomp-realize").AccompRealizedNote;
 const { realizeAccomp, accompTracksFromNotes, ACCOMP_SLOTS } = realize;
 const {
 	accompGates,
@@ -1286,8 +1293,9 @@ section("陽性対照の実現（fb の計画を realize する）");
 		r.tracks.every((t, i) =>
 			t.notes.every(
 				(n, k) =>
-					n.pitchUnits % 31 === 0 &&
-					n.pitchUnits / 31 === r.notes[ACCOMP_SLOTS[i]][k].midi,
+					n.pitchUnits % UNITS_PER_SEMITONE === 0 &&
+					n.pitchUnits / UNITS_PER_SEMITONE ===
+						r.notes[ACCOMP_SLOTS[i]][k].midi,
 			),
 		),
 	);
@@ -1299,10 +1307,11 @@ section("31平均律の綴り（ハ長調の保険の計画で A♭≠G#・導�
 	const r31 = realizeAccomp({ plan: p0, edo: 31 });
 	ok(
 		"31平均律: 音高はすべて31の格子（12 units）の上",
-		r31.tracks.every((t) => t.notes.every((n) => n.pitchUnits % 12 === 0)),
+		r31.tracks.every((t) => t.notes.every((n) => n.pitchUnits % STEP31 === 0)),
 	);
 	/** 31平均律の度（オクターブ内、C = 0）。 */
-	const step = (u: number): number => (((u % 372) + 372) % 372) / 12;
+	const step = (u: number): number =>
+		(((u % UNITS_PER_OCTAVE) + UNITS_PER_OCTAVE) % UNITS_PER_OCTAVE) / STEP31;
 	const bass = r31.notes.bass;
 	const bassTrack = r31.tracks[2].notes;
 	const abIdx = bass.flatMap((n, k) => (n.fifth === -4 ? [k] : []));
@@ -1339,7 +1348,7 @@ section("31平均律の綴り（ハ長調の保険の計画で A♭≠G#・導�
 
 section("実現: 種ごと（候補 0 の計画を realize する）");
 {
-	const cases: { seed: number; baseKey: string; edo: 12 | 31 }[] = [
+	const cases: { seed: number; baseKey: string; edo: number }[] = [
 		...Array.from({ length: 40 }, (_, i) => ({
 			seed: 20260929 + i,
 			baseKey: "major",
@@ -1387,7 +1396,7 @@ section("実現: 種ごと（候補 0 の計画を realize する）");
 		nonChord += r.notes.bass.filter((n) => n.kind !== "chord").length / r.bars;
 		if (
 			c.edo === 31 &&
-			r.tracks.some((t) => t.notes.some((n) => n.pitchUnits % 12 !== 0))
+			r.tracks.some((t) => t.notes.some((n) => n.pitchUnits % STEP31 !== 0))
 		)
 			failures.push(`${c.seed}: 31平均律の格子の外`);
 	}
@@ -1619,7 +1628,7 @@ const rerealize = (song: AccompSong, seed: number): Realized =>
 const withoutDraws = (s: AccompSong): string =>
 	JSON.stringify({ ...s, draws: undefined });
 
-type SongCase = { seed: number; baseKey: string; edo: 12 | 31 };
+type SongCase = { seed: number; baseKey: string; edo: number };
 const songCases: SongCase[] = [
 	...Array.from({ length: 40 }, (_, i) => ({
 		seed: 20260929 + i,
@@ -1977,7 +1986,7 @@ section("入口: 決定性・pick・recent・上書き");
 	ok(
 		"不正な指定は例外（stepsPerBar が16の倍数でない・edo・baseKey に ':'・pick の範囲外）",
 		throws(() => composeAccomp({ stepsPerBar: 100 })) &&
-			throws(() => composeAccomp({ edo: 19 as 12 })) &&
+			throws(() => composeAccomp({ edo: 13 })) &&
 			throws(() => composeAccomp({ baseKey: "key_E:x" })) &&
 			throws(() => composeAccomp({ pick: CANDIDATE_LIMIT })) &&
 			throws(() => composeAccomp({ pick: -2 })),
@@ -2462,10 +2471,8 @@ section(
 		"記録つきの fb の計画（fixture）を鳴らすと、記録の無い計画（fbPlan）と1音も違わない（12平均律・31平均律）",
 		[12, 31].every(
 			(edo) =>
-				JSON.stringify(
-					realizeAccomp({ plan: FB_PLAN, edo: edo as 12 | 31 }).tracks,
-				) ===
-				JSON.stringify(realizeAccomp({ plan: fb, edo: edo as 12 | 31 }).tracks),
+				JSON.stringify(realizeAccomp({ plan: FB_PLAN, edo }).tracks) ===
+				JSON.stringify(realizeAccomp({ plan: fb, edo }).tracks),
 		),
 	);
 

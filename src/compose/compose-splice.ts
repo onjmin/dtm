@@ -15,7 +15,7 @@
  */
 
 import { parseChord } from "@onjmin/chord-parser";
-import type { Units } from "../audio/tuning";
+import { fifthEdo, type Units } from "../audio/tuning";
 import type { ChordPatternType } from "../chord/chords";
 import { semitonesToUnits } from "../chord/chords";
 import {
@@ -448,7 +448,7 @@ export const composeSplice = (
 		throw new Error("composeSplice: 抽象骨格バンクが空");
 	const rnd = options.random ?? Math.random;
 	const stepsPerBar = options.stepsPerBar;
-	const edo = options.edo === 31 ? 31 : 12;
+	const edo = fifthEdo(options.edo);
 	const scaleStep = (v: number): number =>
 		Math.max(1, Math.round((Math.abs(v) * stepsPerBar) / BASE_STEPS_PER_BAR)) *
 		Math.sign(v);

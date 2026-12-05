@@ -15,6 +15,7 @@ import {
 	VoiceBank,
 	Worldline,
 } from "@onjmin/koe";
+import { A4_HZ, A4_UNITS, UNITS_PER_OCTAVE } from "../audio/tuning";
 import type { PitchSegment } from "./pitch-curve";
 import { pitchCurveFor } from "./pitch-curve";
 import { prefetchSpeechPcm, speechBankView } from "./speech";
@@ -26,11 +27,11 @@ import { unpackCompositeAlias } from "./voice-worker-types";
 
 const KOE_SAMPLE_RATE = 48000;
 /**
- * ピッチ(units) → 周波数(Hz)。単位は 1/372オクターブの整数（A4 = 2139 units = 440Hz）。
- * koe/worldline は Hz を受けるので、31平均律の音もそのまま連続ピッチとして鳴る。
+ * ピッチ(units) → 周波数(Hz)。
+ * koe/worldline は Hz を受けるので、どの音律の音もそのまま連続ピッチとして鳴る。
  */
 const unitsToFreq = (units: number): number =>
-	440 * 2 ** ((units - 2139) / 372);
+	A4_HZ * 2 ** ((units - A4_UNITS) / UNITS_PER_OCTAVE);
 
 // DOM/WebWorker の lib 衝突を避けるため、必要な口だけを型付けして globalThis を使う。
 const wself = globalThis as unknown as {

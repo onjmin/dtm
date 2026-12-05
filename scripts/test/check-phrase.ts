@@ -13,7 +13,9 @@
  * 音は出せないので、候補列（{@link koeAliasCandidates}）と、組み立てたノートの
  * `phraseStart` / `phraseEnd` を突き合わせる。
  */
+
 import Module from "node:module";
+import { A4_UNITS } from "../../src/audio/tuning";
 
 type Loader = { _load: (request: string, ...rest: unknown[]) => unknown };
 const loader = Module as unknown as Loader;
@@ -29,8 +31,10 @@ const {
 	koeAliasCandidates,
 	syllablesToText,
 	PHRASE_GAP_SEC,
-} = require("../../src/voice/lyrics") as typeof import("../../src/voice/lyrics");
-const { units } = require("../../src/audio/tuning") as typeof import("../../src/audio/tuning");
+} =
+	require("../../src/voice/lyrics") as typeof import("../../src/voice/lyrics");
+const { units } =
+	require("../../src/audio/tuning") as typeof import("../../src/audio/tuning");
 type TieSourceNote = import("../../src/voice/lyrics").TieSourceNote;
 
 let failed = 0;
@@ -189,7 +193,7 @@ const notesAt = (spans: [number, number][]): TieSourceNote[] =>
 	spans.map(([startStep, durationSteps]) => ({
 		startStep,
 		durationSteps,
-		pitchUnits: units(2139),
+		pitchUnits: A4_UNITS,
 	}));
 const build = (lyrics: string, spans: [number, number][]) =>
 	buildStreamVoiceNotes(normalizeLyrics(lyrics), notesAt(spans), {

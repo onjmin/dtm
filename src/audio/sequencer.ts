@@ -94,7 +94,7 @@ export type Sequencer = {
 
 type TimelineEvent = {
 	trackId: string;
-	/** ピッチ。単位は units（1/372オクターブ）。 */
+	/** ピッチ。単位は units。 */
 	pitch: Units;
 	volume: number; // 0-1
 	velocity: number; // 0-127

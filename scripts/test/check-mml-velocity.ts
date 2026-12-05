@@ -19,6 +19,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import Module from "node:module";
 import { join } from "node:path";
+import { UNITS_PER_SEMITONE, unitsPerStep } from "../../src/audio/tuning";
 
 // `src/mml/mml-parser.ts` は歌詞解析のために `src/voice/lyrics.ts` を、その先で歌唱合成エンジン
 // @onjmin/koe（ブラウザ専用）を読む。ノート配置しか触らないので空のスタブへ。
@@ -41,7 +42,8 @@ const {
 	playerTrackVelocity,
 	splitPlacementVelocities,
 	splitTrackVelocity,
-} = require("../../src/mml/mml-velocity") as typeof import("../../src/mml/mml-velocity");
+} =
+	require("../../src/mml/mml-velocity") as typeof import("../../src/mml/mml-velocity");
 const { exportMIDI } =
 	require("../../src/io/midi-io") as typeof import("../../src/io/midi-io");
 const { goldenCases } =
@@ -67,7 +69,7 @@ const configFor = (edo: number): RenderConfig => ({
 	stepsPerBar: 192,
 	keyCount: 128,
 	pitchRangeStart: 0,
-	unitsPerRow: 372 / edo,
+	unitsPerRow: unitsPerStep(edo),
 	keyHeight: 12,
 	stepWidth: 2,
 	edo,
@@ -220,7 +222,7 @@ console.log(
 		id,
 		startStep: s,
 		durationSteps: 48,
-		pitchUnits: (1860 + id * 62) as Note["pitchUnits"],
+		pitchUnits: ((60 + id * 2) * UNITS_PER_SEMITONE) as Note["pitchUnits"],
 	}));
 	const with100 = plain.map((n) => ({ ...n, velocity: 100 }));
 	check(
@@ -476,28 +478,28 @@ console.log("4. 和音");
 			id: 0,
 			startStep: 0,
 			durationSteps: 48,
-			pitchUnits: 1860 as Note["pitchUnits"],
+			pitchUnits: (60 * UNITS_PER_SEMITONE) as Note["pitchUnits"],
 			velocity: 50,
 		},
 		{
 			id: 1,
 			startStep: 48,
 			durationSteps: 48,
-			pitchUnits: 1860 as Note["pitchUnits"],
+			pitchUnits: (60 * UNITS_PER_SEMITONE) as Note["pitchUnits"],
 			velocity: 60,
 		},
 		{
 			id: 2,
 			startStep: 48,
 			durationSteps: 48,
-			pitchUnits: 1984 as Note["pitchUnits"],
+			pitchUnits: (64 * UNITS_PER_SEMITONE) as Note["pitchUnits"],
 			velocity: 90,
 		},
 		{
 			id: 3,
 			startStep: 48,
 			durationSteps: 48,
-			pitchUnits: 2077 as Note["pitchUnits"],
+			pitchUnits: (67 * UNITS_PER_SEMITONE) as Note["pitchUnits"],
 			velocity: 70,
 		},
 	];
@@ -596,14 +598,14 @@ console.log("6. 和音分解モード（トラック音量の焼き込み）");
 			id: 0,
 			startStep: 0,
 			durationSteps: 48,
-			pitchUnits: 1860 as Note["pitchUnits"],
+			pitchUnits: (60 * UNITS_PER_SEMITONE) as Note["pitchUnits"],
 			velocity: 58,
 		},
 		{
 			id: 1,
 			startStep: 48,
 			durationSteps: 48,
-			pitchUnits: 1922 as Note["pitchUnits"],
+			pitchUnits: (62 * UNITS_PER_SEMITONE) as Note["pitchUnits"],
 			velocity: 100,
 		},
 	];
@@ -663,7 +665,7 @@ const checkMidi = async (): Promise<void> => {
 		id,
 		startStep: id * 48,
 		durationSteps: 48,
-		pitchUnits: (1860 + id * 31) as Note["pitchUnits"],
+		pitchUnits: ((60 + id) * UNITS_PER_SEMITONE) as Note["pitchUnits"],
 		velocity,
 	}));
 	const blob = exportMIDI({

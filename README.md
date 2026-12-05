@@ -77,9 +77,11 @@ studio.mountChordPlayer(document.getElementById("chord-player"), "| C | G | Am |
 
 ### ピッチの単位
 
-ノートのピッチ `pitchUnits` は **1/372 オクターブの整数**（ブランド型 `Units`）です。12 平均律の 1 半音 = 31 units、31 平均律の 1 度 = 12 units、A4 = 2139 units。
+ノートのピッチ `pitchUnits` は **1/5,286,864 オクターブの整数**（ブランド型 `Units`）です。5,286,864 = 2⁴·3·11·17·19·31 で、12・16・17・19・22・24・31 平均律がどれも誤差なく乗ります。12 平均律の 1 半音は `UNITS_PER_SEMITONE`、その音律の 1 段は `unitsPerStep(edo)`、A4 は `A4_UNITS`。数値を直に書かず定数を使ってください。
 MIDI ノート番号（`MidiNote`）とは型で区別され、変換は `pitchV1ToUnits` / `unitsToPitchV1` / `unitsToMidiDetune`、素の数値からは `units()` / `midiNote()` を使います。
 ドラム（`PlayDrumEvent.pitch`・`DRUM_KEYS`）は GM 打楽器のキー番号のままです。
+
+2.x からの移行: `pitchUnits` の値は 2.x（1/372 オクターブ）の 14,212 倍（`LEGACY_UNITS_SCALE`）です。保存してある値は `pitchV2ToUnits` で読み替えます（12・31 平均律は損失なし）。協調編集のピッチ表現は `PITCH_ENCODING_VERSION = 3`。MML は綴りで書くので変わりません。
 
 1.x からの移行: `Note.pitch` → `Note.pitchUnits`、`init(...)` → `createRenderer(...)`、`new MMLCore` は第 3 引数 `getConfig` が必須、`transposeNotes` は格子ステップ単位。
 
@@ -95,7 +97,7 @@ MIDI ノート番号（`MidiNote`）とは型で区別され、変換は `pitchV
 | `#delay=` / `#delaydiv=` | テンポ同期ディレイの量（0-100）／音価（`4` `8` `8d` `16`） |
 | `#t<n>rev=` / `#t<n>dly=` | トラック n からリバーブ／ディレイへの送り（戻りが 0 だと鳴らない） |
 | `#drum=` | ドラムパターン名。`none` と省略はドラム無し |
-| `#edo=31` | 31 平均律（省略時 12 平均律） |
+| `#edo=` | 音律（省略時 12 平均律）。`16` `17` `19` `22` `24` `31` などの平均律と、`bp`（ボーレン＝ピアース。3 倍音の 13 等分）。`#`/`-` は五度圏どおりの段数、`+`/`_` は 1 段。bp の幹音は `c d e f g h j a b` |
 | `#audio=` / `#audiostart=` / `#audioend=` | 同時に鳴らす音源の URL（mp3 / wav / YouTube）と使う範囲（秒） |
 | `#sf2=` / `#t<n>font=ExtSF2` | 外部のサウンドフォント（.sf2）の URL と、それで鳴らすトラック（ローカルの .sf2 は DAW の画面から読み込む）。`ExtSF2_<バンク>`（0〜127）でプリセットのバンクも決める |
 | `#audio2=` 〜 `#audio8=` / `#audio2offset=` / `#audio2vol=` | 2本目以降に重ねる音源の URL（mp3 / wav。外の歌声ソフトで作った歌や別の伴奏など）と、開始のずれ（秒）・音量 |

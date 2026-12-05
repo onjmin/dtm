@@ -1,3 +1,4 @@
+import { TUNING_CHOICES, tuningLabel } from "../audio/tuning";
 /**
  * DAWのDOM構築。innerHTMLでマークアップを生成し、要素参照を返す。
  * すべて `dtm-` クラスでスタイル付けし、参照は data-dtm 属性経由で取得する。
@@ -355,8 +356,7 @@ export const buildUI = (
       <div class="dtm-row">
         <span class="dtm-label">音律</span>
         <select class="dtm-select dtm-grow" data-dtm="edo-select">
-          <option value="12">12平均律（通常）</option>
-          <option value="31">31平均律（微分音）</option>
+          ${TUNING_CHOICES.map((t) => `<option value="${t}">${tuningLabel(t)}${t === 12 ? "（通常）" : ""}</option>`).join("")}
         </select>
         <button class="dtm-infobtn" data-dtm="edo-info" title="音律の解説">${icon("info", 12)}</button>
       </div>

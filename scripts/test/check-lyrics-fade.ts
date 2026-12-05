@@ -10,7 +10,9 @@
  * （＝合成へ渡る直前の形）の `fadeOut` / `fadeIn` / `fadeCurve` を突き合わせる。
  * `fadeCurve` の `at` はサステイン区間を0〜1で見た位置、`level` はピーク比。
  */
+
 import Module from "node:module";
+import { A4_UNITS } from "../../src/audio/tuning";
 
 // `src/voice/lyrics.ts` は歌唱合成エンジン @onjmin/koe を読む。あちらは WebAssembly と
 // AudioWorklet 前提のブラウザ専用パッケージで、Node からは読み込めない（ESM専用の
@@ -27,7 +29,8 @@ loader._load = (request, ...rest) =>
 // スタブを差し込んだ後に読む必要があるので、import 文ではなく require で取る。
 const { buildStreamVoiceNotes, normalizeLyrics } =
 	require("../../src/voice/lyrics") as typeof import("../../src/voice/lyrics");
-const { units } = require("../../src/audio/tuning") as typeof import("../../src/audio/tuning");
+const { units } =
+	require("../../src/audio/tuning") as typeof import("../../src/audio/tuning");
 type TieSourceNote = import("../../src/voice/lyrics").TieSourceNote;
 
 /** 1ステップ0.25秒（BPM120の16分音符相当）。実時間の細かさは結論に効かない。 */
@@ -40,7 +43,7 @@ const notesOf = (durations: number[]): TieSourceNote[] => {
 		const n: TieSourceNote = {
 			startStep: step,
 			durationSteps: d,
-			pitchUnits: units(2139),
+			pitchUnits: A4_UNITS,
 		};
 		step += d;
 		return n;

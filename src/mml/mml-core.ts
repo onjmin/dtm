@@ -1,4 +1,10 @@
-import { UNITS_PER_SEMITONE, type Units, units } from "../audio/tuning";
+import {
+	tuningOf,
+	UNITS_PER_SEMITONE,
+	type Units,
+	units,
+	unitsToSpelling,
+} from "../audio/tuning";
 import { LinkedList } from "../linked-list";
 import type {
 	AddNoteOptions,
@@ -20,62 +26,9 @@ import { chordVelocity, effectiveVelocity } from "./mml-velocity";
 const CHORD_OPEN = "'";
 const CHORD_CLOSE = "'";
 
-export const PITCH_MAP = [
-	"c",
-	"c+",
-	"d",
-	"d+",
-	"e",
-	"f",
-	"f+",
-	"g",
-	"g+",
-	"a",
-	"a+",
-	"b",
-];
-
-/**
- * 31平均律の綴り表（度数0〜30）。
- *
- * 五度連鎖の伝統的綴りを基本にしつつ、重複臨時記号（`##`／`--`）を要する度数だけ
- * 微分音記号（`+`／`_`）の短縮形を採る。結果として全31度が2文字以内に収まる。
- * どの綴りもオクターブを跨がないものを選んであるので、`o<n>` の直後に置ける
- * （たとえば29度は `c-` ではなく `b+`。`c-` はCの2度下＝前オクターブになってしまう）。
- */
-export const EDO31_NAMES = [
-	"c",
-	"c+",
-	"c#",
-	"d-",
-	"d_",
-	"d",
-	"d+",
-	"d#",
-	"e-",
-	"e_",
-	"e",
-	"f-",
-	"e#",
-	"f",
-	"f+",
-	"f#",
-	"g-",
-	"g_",
-	"g",
-	"g+",
-	"g#",
-	"a-",
-	"a_",
-	"a",
-	"a+",
-	"a#",
-	"b-",
-	"b_",
-	"b",
-	"b+",
-	"b#",
-];
+/** 12平均律・31平均律の綴り表（周期内の段 → 綴り）。ほかの音律は `tuningOf(edo).names`。 */
+export const PITCH_MAP = tuningOf(12).names;
+export const EDO31_NAMES = tuningOf(31).names;
 
 /**
  * ノートデータ管理とMML生成の責務を持つDOM非依存のコアロジック
@@ -518,13 +471,7 @@ export class MMLCore {
 
 	/** ピッチ(units) → その音律での「オクターブ番号」と「音名」。 */
 	private spell(pitchUnits: number): { octave: number; name: string } {
-		const edo = this.getConfig().edo ?? 12;
-		const names = edo === 31 ? EDO31_NAMES : PITCH_MAP;
-		const octave = Math.floor(pitchUnits / 372) - 1;
-		// 負のピッチでも剰余が負にならないようにする
-		const within = ((pitchUnits % 372) + 372) % 372;
-		const step = Math.round(within / (372 / edo));
-		return { octave, name: names[step % edo] };
+		return unitsToSpelling(pitchUnits, this.getConfig().edo ?? 12);
 	}
 
 	/**

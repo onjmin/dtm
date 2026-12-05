@@ -32,6 +32,7 @@ const { buildVoicevoxPhrases, splitVoicevoxVoices, VOICEVOX_FRAME_RATE } =
 	require("../../src/voice/voicevox-sing") as typeof import("../../src/voice/voicevox-sing");
 
 import type { Units } from "../../src/audio/tuning";
+import { UNITS_PER_SEMITONE } from "../../src/audio/tuning";
 import type { VoicevoxSourceNote } from "../../src/voice/voicevox-sing";
 
 let failed = 0;
@@ -109,7 +110,7 @@ console.log("■ トラック全体の楽譜とフレーズの切り出し");
 		midi: number,
 	): VoicevoxSourceNote => ({
 		syllable: syl[i],
-		pitch: (midi * 31) as Units,
+		pitch: (midi * UNITS_PER_SEMITONE) as Units,
 		startSec: start,
 		durationSec: dur,
 	});
@@ -229,7 +230,7 @@ console.log("■ 和音は声ごとに分けて重ねる");
 		midi: number,
 	): VoicevoxSourceNote => ({
 		syllable: syl[i],
-		pitch: (midi * 31) as Units,
+		pitch: (midi * UNITS_PER_SEMITONE) as Units,
 		startSec: start,
 		durationSec: dur,
 	});

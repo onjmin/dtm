@@ -1796,7 +1796,7 @@ export const mountMmlPlayer = (
 				fromStep,
 				secondsPerStep,
 				gate: (lt.gate ?? DEFAULT_GATE) / 100,
-				// オクターブシフトを units 換算でピッチへ加算（1オクターブ = 372 units）
+				// オクターブシフトを units 換算でピッチへ加算
 				octaveShiftUnits: (lt.octave ?? 0) * UNITS_PER_OCTAVE,
 			});
 			// 注意: trackVolume/masterVolume はここでは掛けない。voices の共有先（studio 経由の

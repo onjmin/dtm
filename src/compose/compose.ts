@@ -14,6 +14,8 @@
 
 import { parseChord } from "@onjmin/chord-parser";
 import {
+	fifthEdo,
+	LEGACY_UNITS_SCALE,
 	UNITS_PER_OCTAVE,
 	UNITS_PER_SEMITONE,
 	type Units,
@@ -3094,7 +3096,7 @@ const draw = (
 	 */
 	const center = resolveCenter(scale);
 	const stepsPerBar = options.stepsPerBar;
-	const edo = options.edo === 31 ? 31 : 12;
+	const edo = fifthEdo(options.edo);
 	// 音価は192ステップ基準で書いてあるので、実際の stepsPerBar へ比率で写す。
 	const scaleStep = (v: number): number =>
 		Math.max(1, Math.round((Math.abs(v) * stepsPerBar) / BASE_STEPS_PER_BAR)) *
@@ -6847,7 +6849,7 @@ const riffParts = (
 	d: Draw,
 	template: StructureTemplate,
 	stepsPerBar: number,
-	edo: 12 | 31,
+	edo: number,
 ): ComposeResult["parts"] => {
 	const byStart = new Map<
 		number,
@@ -6873,7 +6875,10 @@ const riffParts = (
 	const rnd = seededRandom(
 		d.melody.reduce(
 			(h, n) =>
-				Math.imul(h ^ (n.startStep * 31 + n.pitchUnits), 16777619) >>> 0,
+				Math.imul(
+					h ^ (n.startStep * 31 + n.pitchUnits / LEGACY_UNITS_SCALE),
+					16777619,
+				) >>> 0,
 			2166136261,
 		),
 	);
@@ -6927,7 +6932,7 @@ const riffParts = (
 const fitRunToChords = (
 	d: Draw,
 	scale: ComposeScale,
-	edo: 12 | 31,
+	edo: number,
 	under: ComposedNote[],
 ): void => {
 	const { melody, stepsPerBar } = d;
@@ -7333,17 +7338,12 @@ export const composeSong = (options: ComposeOptions): ComposeResult => {
 		fitRunToChords(
 			d,
 			scale,
-			options.edo === 31 ? 31 : 12,
+			fifthEdo(options.edo),
 			template.lead === "riff" ? d.submelody : d.harmony,
 		);
 	const parts =
 		template?.lead === "riff16"
-			? riffParts(
-					d,
-					template,
-					options.stepsPerBar,
-					options.edo === 31 ? 31 : 12,
-				)
+			? riffParts(d, template, options.stepsPerBar, fifthEdo(options.edo))
 			: undefined;
 	const result: ComposeResult = {
 		// ドラム・楽器・編曲プランは勝った候補にだけ後から付ける（メロディに

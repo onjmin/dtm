@@ -561,7 +561,7 @@ export type DtmStudio = {
 	playDrumEvent: (e: PlayDrumEvent) => void;
 	/** SoundFontを用いた単音再生を行う */
 	playNote: (options: {
-		/** ピッチ。単位は units（1/372オクターブ）。`pitchV1ToUnits` でMIDI番号から変換できる。 */
+		/** ピッチ。単位は units。`pitchV1ToUnits` でMIDI番号から変換できる。 */
 		pitchUnits: Units;
 		volume?: number;
 		duration?: number;
@@ -2114,7 +2114,7 @@ export const createDtmStudio = async (
 	};
 
 	const playNote = async (options: {
-		/** ピッチ。単位は units（1/372オクターブ）。`pitchV1ToUnits` でMIDI番号から変換できる。 */
+		/** ピッチ。単位は units。`pitchV1ToUnits` でMIDI番号から変換できる。 */
 		pitchUnits: Units;
 		volume?: number;
 		duration?: number;

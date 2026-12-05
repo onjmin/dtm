@@ -13,6 +13,14 @@
  * dtm のコードは読まない（型だけ）。乱数は自前の線形合同法で、実行環境に依らず同じ列になる。
  */
 
+import {
+	UNITS_PER_OCTAVE,
+	UNITS_PER_SEMITONE,
+} from "../../../src/audio/tuning";
+
+/** 31平均律の1段の units。 */
+const STEP31 = UNITS_PER_OCTAVE / 31;
+
 type Note = import("../../../src/types").Note;
 
 export type GoldenCase = {
@@ -26,10 +34,10 @@ export type GoldenCase = {
 
 /** 12平均律の MIDI 番号 → units。 */
 const m = (midi: number): Note["pitchUnits"] =>
-	(midi * 31) as Note["pitchUnits"];
+	(midi * UNITS_PER_SEMITONE) as Note["pitchUnits"];
 /** 31平均律のオクターブ番号（MML の o）と度数 → units。 */
 const d31 = (octave: number, step: number): Note["pitchUnits"] =>
-	((octave + 1) * 372 + step * 12) as Note["pitchUnits"];
+	((octave + 1) * UNITS_PER_OCTAVE + step * STEP31) as Note["pitchUnits"];
 
 const notesOf = (
 	list: [start: number, dur: number, pitch: Note["pitchUnits"], vel?: 100][],
@@ -70,7 +78,10 @@ const randomNotes = (seed: number, edo: 12 | 31, count: number): Note[] => {
 				: d31(1 + Math.floor(r() * 6), Math.floor(r() * 31));
 		for (let k = 0; k < size; k++) {
 			const pitchUnits = (base +
-				k * (edo === 12 ? 31 * 4 : 12 * 10)) as Note["pitchUnits"];
+				k *
+					(edo === 12
+						? UNITS_PER_SEMITONE * 4
+						: STEP31 * 10)) as Note["pitchUnits"];
 			const choice = r();
 			notes.push(
 				choice < 0.5

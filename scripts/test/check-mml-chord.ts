@@ -15,6 +15,7 @@
  */
 
 import Module from "node:module";
+import { LEGACY_UNITS_SCALE, UNITS_PER_SEMITONE } from "../../src/audio/tuning";
 
 // `src/mml/mml-parser.ts` は歌詞解析のために `src/voice/lyrics.ts` を、その先で歌唱合成エンジン
 // @onjmin/koe（ブラウザ専用）を読む。ノート配置しか触らないので空のスタブへ。
@@ -46,10 +47,14 @@ const check = (label: string, got: unknown, expect: unknown): void => {
 	failed++;
 };
 
-/** 発音を「開始ステップ:音高/長さ」の一覧へ畳む（比較しやすい形）。 */
+/**
+ * 発音を「開始ステップ:音高/長さ」の一覧へ畳む（比較しやすい形）。
+ * 音高は 1/372 オクターブ（C4 = 1860、半音 = 31）で書く。
+ */
 const shape = (mml: string): string[] =>
 	parseMML(mml).placements.map(
-		(p) => `${p.startStep}:${p.pitchUnits}/${p.durationSteps}`,
+		(p) =>
+			`${p.startStep}:${p.pitchUnits / LEGACY_UNITS_SCALE}/${p.durationSteps}`,
 	);
 
 console.log("和音の囲み記号");
@@ -150,7 +155,7 @@ const renderConfig: RenderConfig = {
 	stepsPerBar: 192,
 	keyCount: 88,
 	pitchRangeStart: 0,
-	unitsPerRow: 31,
+	unitsPerRow: UNITS_PER_SEMITONE,
 	keyHeight: 12,
 	stepWidth: 2,
 	edo: 12,
@@ -165,7 +170,7 @@ const chord: Note[] = [1860, 1984, 2077].map((pitchUnits, id) => ({
 	id,
 	startStep: 0,
 	durationSteps: 48,
-	pitchUnits: pitchUnits as Note["pitchUnits"],
+	pitchUnits: (pitchUnits * LEGACY_UNITS_SCALE) as Note["pitchUnits"],
 }));
 const written = core.getMMLFromNotes(chord, 120, 100);
 check("和音を ' で囲んで書き出す", /'[^']+'/.test(written), true);
@@ -184,7 +189,7 @@ const notesOf = (rows: [number, number, number][]): Note[] =>
 		id,
 		startStep,
 		durationSteps,
-		pitchUnits: pitchUnits as Note["pitchUnits"],
+		pitchUnits: (pitchUnits * LEGACY_UNITS_SCALE) as Note["pitchUnits"],
 	}));
 const shapeOf = (rows: [number, number, number][]): string[] =>
 	shape(core.getMMLFromNotes(notesOf(rows), 120, 100));

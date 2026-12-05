@@ -1,3 +1,4 @@
+import { unitsPerStep } from "../audio/tuning";
 /**
  * 伴奏主体モードの曲を MML にする（`docs/design/accomp-compose.md` §4.1・§5 `accompToMml`）。
  *
@@ -44,7 +45,7 @@ export const accompToMml = (
 		stepsPerBar: s.stepsPerBar,
 		keyCount: 88,
 		pitchRangeStart: 0,
-		unitsPerRow: s.edo === 31 ? 12 : 31,
+		unitsPerRow: unitsPerStep(s.edo),
 		keyHeight: 12,
 		stepWidth: 2,
 		edo: s.edo,

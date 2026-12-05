@@ -1297,7 +1297,7 @@ export const mountChordPlayer = (
 
 	/** WAF音源で発音する関数。ロード済みなら即使用、未ロードならオシレータシンセで代替。 */
 	type WafPlayFn = (e: {
-		/** ピッチ。単位は units（1/372オクターブ）。 */
+		/** ピッチ。単位は units。 */
 		pitchUnits: Units;
 		velocity: number;
 		volume: number;
@@ -1364,7 +1364,7 @@ export const mountChordPlayer = (
 			trackIndex: number;
 			startStep: number;
 			durationSteps: number;
-			/** ピッチ。単位は units（1/372オクターブ）。 */
+			/** ピッチ。単位は units。 */
 			pitchUnits: Units;
 			velocity: number;
 		}> = [];

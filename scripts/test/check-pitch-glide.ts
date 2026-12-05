@@ -15,6 +15,8 @@
  * 3. **曲線そのもの** … 1msごとにサンプルして、NaN・区間ピッチのレンジ超え
  *    （＝オーバーシュート）・目標未達が無いか。
  */
+
+import { A4_UNITS, UNITS_PER_SEMITONE } from "../../src/audio/tuning";
 import {
 	glideMsForSegments,
 	MAX_PORTAMENTO_MS,
@@ -26,9 +28,8 @@ import {
 	unitsToHz,
 } from "../../src/voice/pitch-curve";
 
-/** A4 = 2139 units（1半音 = 31 units）。 */
-const A4 = 2139;
-const semi = (n: number): number => A4 + n * 31;
+const A4 = A4_UNITS;
+const semi = (n: number): number => A4 + n * UNITS_PER_SEMITONE;
 
 /** 等間隔の区間列を作る（`atSec` は先頭ノートのオンセットからの相対秒）。 */
 const evenSegments = (

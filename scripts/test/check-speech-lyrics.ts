@@ -15,7 +15,9 @@
  * 音は出せないので、{@link normalizeLyrics} と {@link buildStreamVoiceNotes} の出力を
  * 文字列に畳んで突き合わせる。
  */
+
 import Module from "node:module";
+import { A4_UNITS } from "../../src/audio/tuning";
 
 // `src/voice/lyrics.ts` は @onjmin/koe（ブラウザ専用）を読むので、名前解決だけスタブへ差し替える。
 type Loader = { _load: (request: string, ...rest: unknown[]) => unknown };
@@ -42,7 +44,8 @@ loader._load = (request, ...rest) =>
 
 const { buildStreamVoiceNotes, normalizeLyrics, syllablesToText } =
 	require("../../src/voice/lyrics") as typeof import("../../src/voice/lyrics");
-const { units } = require("../../src/audio/tuning") as typeof import("../../src/audio/tuning");
+const { units } =
+	require("../../src/audio/tuning") as typeof import("../../src/audio/tuning");
 type TieSourceNote = import("../../src/voice/lyrics").TieSourceNote;
 type LyricSyllable = import("../../src/types").LyricSyllable;
 
@@ -186,7 +189,7 @@ console.log("\nストリーミング用ノート列との対応:\n");
 	const notes: TieSourceNote[] = [0, 48, 96, 144].map((step) => ({
 		startStep: step,
 		durationSteps: 48,
-		pitchUnits: units(2139),
+		pitchUnits: A4_UNITS,
 	}));
 	const syllables = normalizeLyrics("あ「せりふ」ーい");
 	const stream = buildStreamVoiceNotes(syllables, notes, {

@@ -159,7 +159,7 @@ export const playPlacements = (
 		trackIndex: number;
 		startStep: number;
 		durationSteps: number;
-		/** ピッチ。単位は units（1/372オクターブ）。 */
+		/** ピッチ。単位は units。 */
 		pitchUnits: Units;
 		velocity: number;
 	}>,

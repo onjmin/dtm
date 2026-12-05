@@ -19,8 +19,9 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { buildAdvancedLayers } from "../../src/compose/advanced-layers";
+import { UNITS_PER_SEMITONE } from "../../src/audio/tuning";
 import type { AutoRole, PresetSlot } from "../../src/compose/advanced-layers";
+import { buildAdvancedLayers } from "../../src/compose/advanced-layers";
 import { composeSong, seededRandom } from "../../src/compose/compose";
 import { INSTRUMENT_PRESETS } from "../../src/instruments/instrument-presets";
 import { MMLCore } from "../../src/mml/mml-core";
@@ -339,7 +340,7 @@ const toMML = (song: Song): string => {
 		stepsPerBar: BAR,
 		keyCount: 88,
 		pitchRangeStart: 0,
-		unitsPerRow: 31,
+		unitsPerRow: UNITS_PER_SEMITONE,
 		keyHeight: 12,
 		stepWidth: 2,
 		edo: 12,
@@ -925,9 +926,17 @@ const DOCS: Record<string, () => string> = {
 			.filter((l) => !l.includes("Speder2") && !l.includes("海鮮"))
 			.join("\n"),
 	lineage_speder2: () =>
-		section("docs/research/kaiwai-lineages.md", /^## 規則案：Speder2/m, /^## 両流派/m),
+		section(
+			"docs/research/kaiwai-lineages.md",
+			/^## 規則案：Speder2/m,
+			/^## 両流派/m,
+		),
 	owner: () =>
-		section("docs/design/handover-compose.md", /^### 戒め/m, /^## 3\. 不変条件/m),
+		section(
+			"docs/design/handover-compose.md",
+			/^### 戒め/m,
+			/^## 3\. 不変条件/m,
+		),
 };
 
 const SYSTEM = `あなたは作曲者です。DAW の自動作曲機能（界隈曲の流派テンプレート）が作った曲を土台に、聴く価値のあるインスト曲を1曲仕上げます。

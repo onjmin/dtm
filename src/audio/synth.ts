@@ -19,8 +19,8 @@ import {
 import { type Units, unitsToHz } from "./tuning";
 
 /**
- * ピッチ(units) → 周波数(Hz)。A4 = 2139 units = 440Hz 基準。
- * 単位は 1/372オクターブの整数（`tuning.ts` 参照）。12平均律・31平均律とも同じ式で鳴る。
+ * ピッチ(units) → 周波数(Hz)。A4 = 440Hz 基準。
+ * 単位は units（`tuning.ts` 参照）。12平均律・31平均律とも同じ式で鳴る。
  */
 export const freqFromPitch = (pitchUnits: Units): number =>
 	unitsToHz(pitchUnits);

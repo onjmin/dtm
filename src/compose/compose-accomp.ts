@@ -1,3 +1,4 @@
+import { isSupportedTuning } from "../audio/tuning";
 /**
  * 伴奏主体モード（`composeAccomp`）の公開 API。設計は `docs/design/accomp-compose.md`（§5）。
  *
@@ -73,7 +74,7 @@ export type AccompOptions = {
 	/** 既定 192。16 の倍数でなければ例外。 */
 	stepsPerBar?: number;
 	/** 既定 12。 */
-	edo?: 12 | 31;
+	edo?: number;
 	/**
 	 * DAW の「ベース調」の値。"any" は "major" として扱う。短調（`key_*m` / "minor" /
 	 * 短調の `mood_*`）は同じ rootShift の長調（＝平行長調）を家にする。
@@ -301,7 +302,7 @@ export type AccompSong = {
 	bars: number;
 	seconds: number;
 	stepsPerBar: number;
-	edo: 12 | 31;
+	edo: number;
 	/**
 	 * 鳴らした計画。**記録（`PlanPins`）を全部埋めてある**: スタイル・型・ミックスの id と、実現の段が
 	 * 決めた小節ごとの和音の打ち方（`regions[].compHits`）。`overrides.plan` にこのまま渡すと、同じ
@@ -519,8 +520,8 @@ export const composeAccomp = (o: AccompOptions = {}): AccompSong => {
 			`composeAccomp: stepsPerBar は 16 の倍数（${stepsPerBar}）`,
 		);
 	const edo = o.edo ?? 12;
-	if (edo !== 12 && edo !== 31)
-		throw new Error(`composeAccomp: edo は 12 か 31（${edo}）`);
+	if (typeof edo !== "number" || !isSupportedTuning(edo))
+		throw new Error(`composeAccomp: edo は対応する平均律の分割数（${edo}）`);
 	const baseKey = (o.baseKey ?? "").trim() || "any";
 	if (!BASE_KEY_RE.test(baseKey))
 		throw new Error(`composeAccomp: baseKey に使えない文字（"${baseKey}"）`);

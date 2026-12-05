@@ -13,7 +13,7 @@
  */
 
 import { detectKey } from "@onjmin/chord-parser";
-import { UNITS_PER_SEMITONE, type Units } from "../audio/tuning";
+import { fifthEdo, UNITS_PER_SEMITONE, type Units } from "../audio/tuning";
 import {
 	buildChordPlacements,
 	type ChordPatternType,
@@ -287,7 +287,7 @@ const chordBarsOf = (
  */
 export const fillRange = (req: FillRequest): FillResult => {
 	if (req.bars <= 0) throw new Error("範囲の小節数は1以上");
-	const edo = req.edo === 31 ? 31 : 12;
+	const edo = fifthEdo(req.edo);
 	const picked = findDonor(req);
 	const donor = instrumentalize(picked.song, req.kind);
 	const section = picked.section;

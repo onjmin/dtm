@@ -1,23 +1,15 @@
 import {
-	UNITS_PER_OCTAVE,
+	type Edo,
+	tuningOf,
 	UNITS_PER_SEMITONE,
 	type Units,
 	units,
+	unitsToSpelling,
 } from "../audio/tuning";
 import type { Note, RenderConfig } from "../types";
 
 const KEYBOARD_WIDTH = 60; // 鍵盤の固定幅
 const HEADER_HEIGHT = 20; // 💡 ヘッダーの固定高さ (px)
-/**
- * 幹音のオクターブ内位置（格子ステップ）。音律ごとに持つ。
- * 幹音間の変化音の数が 12平均律 `1 1 0 1 1 1 0` に対し 31平均律 `4 4 2 4 4 4 2` と、
- * 全音／半音の構造がそのまま拡大されるため、鍵盤のシルエットは両者で保存される。
- */
-const NATURAL_STEPS: Record<number, number[]> = {
-	12: [0, 2, 4, 5, 7, 9, 11],
-	31: [0, 5, 10, 13, 18, 23, 28],
-};
-
 /** 鍵の階層。0=幹音（白鍵相当） 1=微分音（短い中間鍵） 2=クロマチック（黒鍵）。 */
 type KeyTier = 0 | 1 | 2;
 
@@ -31,15 +23,24 @@ type KeyTier = 0 | 1 | 2;
  * 両者が形で見分けられる。中央で隣り合う黒鍵2本は、12平均律の黒鍵1本が
  * 分割鍵として割れたものにあたる。
  */
-const keyTier = (step: number, edo: number): KeyTier => {
-	const naturals = NATURAL_STEPS[edo] ?? NATURAL_STEPS[12];
-	let best = edo;
-	for (const n of naturals) {
+const keyTier = (step: number, edo: Edo): KeyTier => {
+	const t = tuningOf(edo);
+	let best = t.steps;
+	for (const n of Object.values(t.naturals)) {
 		const d = Math.abs(step - n);
-		best = Math.min(best, d, edo - d);
+		best = Math.min(best, d, t.steps - d);
 	}
 	if (best === 0) return 0;
-	return best >= (edo === 31 ? 2 : 1) ? 2 : 1;
+	// 黒鍵にする距離。全音の幅が狭い音律（17・19平均律など）では幹音の隣がもう黒鍵。
+	const whole = t.naturals.d - t.naturals.c;
+	const black = Math.max(1, Math.min(Math.abs(t.chroma), whole >> 1));
+	return best >= black ? 2 : 1;
+};
+/** 1つ下の段も幹音か（白鍵どうしが隣り合う境目。12平均律の E-F・B-C）。 */
+const naturalBelow = (step: number, edo: Edo): boolean => {
+	const t = tuningOf(edo);
+	const below = (step - 1 + t.steps) % t.steps;
+	return Object.values(t.naturals).includes(below);
 };
 const KEY_NAMES = [
 	"C",
@@ -100,7 +101,7 @@ export type Renderer = {
 	getXY: (e: MouseEvent | PointerEvent) => [number, number, number];
 	getGridPosition: (e: MouseEvent | PointerEvent) => {
 		step: number;
-		/** ピッチ。単位は units（1/372オクターブ）。 */
+		/** ピッチ。単位は units。 */
 		pitch: Units;
 		x: number;
 		y: number;
@@ -281,13 +282,8 @@ export const createRenderer = (
 		for (let y = startY; y < endY; y += keyHeight) {
 			const rowIndex = keyCount - 1 - y / keyHeight;
 			const units = pitchRangeStart + rowIndex * upr;
-			const step = Math.round(
-				((((units % UNITS_PER_OCTAVE) + UNITS_PER_OCTAVE) % UNITS_PER_OCTAVE) /
-					upr) %
-					edo,
-			);
+			const { step, octave } = unitsToSpelling(units, edo);
 			const tier = keyTier(step, edo);
-			const octave = Math.floor(units / UNITS_PER_OCTAVE) - 1;
 			const isC4Range = octave === 4;
 			const screenY = y - g_draw_offset_y;
 			const bkW = Math.floor(
@@ -316,7 +312,7 @@ export const createRenderer = (
 				// 白白境界（F の下端 = E との境、C の下端 = 下オクターブ B との境）
 				// 白白境界は幹音同士が隣接する12平均律だけの表現。31平均律では
 				// 幹音の間に必ず変化音が入るので描かない（方向の手がかりは鍵の長さが担う）。
-				if (edo === 12 && (step === 5 || step === 0)) {
+				if (naturalBelow(step, edo)) {
 					g_key_ctx.strokeStyle = WW_SEP;
 					g_key_ctx.lineWidth = 1;
 					g_key_ctx.beginPath();
@@ -425,14 +421,9 @@ export const createRenderer = (
 			// 鍵の階層・C線は実音高(units)基準。drawKeyboard と同じ式で出さないと
 			// pitchRangeStart がオクターブ境界でないときグリッドの縞と鍵盤がずれる。
 			const units = pitchRangeStart + rowIndex * upr;
-			const step = Math.round(
-				((((units % UNITS_PER_OCTAVE) + UNITS_PER_OCTAVE) % UNITS_PER_OCTAVE) /
-					upr) %
-					edo,
-			);
+			const { step, octave } = unitsToSpelling(units, edo);
 			const tier = keyTier(step, edo);
 			const isC = step === 0;
-			const octave = Math.floor(units / UNITS_PER_OCTAVE) - 1;
 			const isC4Range = octave === 4;
 
 			const screenY = y - g_draw_offset_y;

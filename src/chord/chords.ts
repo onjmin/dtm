@@ -7,10 +7,15 @@
 
 import { parseChord, parseChords } from "@onjmin/chord-parser";
 import {
+	type Edo,
+	fifthEdo,
 	fifthToStep,
+	semitoneToStep,
+	snapToTuning,
 	UNITS_PER_OCTAVE,
 	type Units,
 	units,
+	unitsPerStep,
 } from "../audio/tuning";
 
 /**
@@ -34,7 +39,7 @@ export type ChordPatternType =
 export type ChordPlacement = {
 	startStep: number;
 	/**
-	 * 1/372オクターブ単位。chord-parser が返すのは12平均律の半音なので、
+	 * units。chord-parser が返すのは12平均律の半音なので、
 	 * ここへ入れる時点で音律に応じた格子へ写している。
 	 */
 	pitchUnits: Units;
@@ -44,8 +49,8 @@ export type ChordPlacement = {
 
 export type ApplyChordOptions = {
 	chordStr: string;
-	/** 曲の音律（1オクターブの分割数）。省略時は12平均律。 */
-	edo?: number;
+	/** 曲の音律。省略時は12平均律。 */
+	edo?: Edo;
 	patternType: ChordPatternType;
 	/** ルートのセミトーンシフト（0-11） */
 	rootShift: number;
@@ -56,27 +61,21 @@ export type ApplyChordOptions = {
 const C3 = 48;
 
 /**
- * 12平均律の半音 → 31平均律（ミーントーン）の度数。移調量の変換に使う。
- * 三全音(6半音)だけは増4度(15)と減5度(16)に分かれるが、移調では和音の質が
- * 分からないので狭い側（減5度）を採る。
- */
-const MEANTONE_STEP_BY_SEMITONE = [0, 3, 5, 8, 10, 13, 16, 18, 21, 23, 26, 28];
-
-/**
  * 12平均律の半音で表した移調量を、その音律の units へ写す。
  *
- * 31平均律では半音をそのまま足すと格子から外れるので、ミーントーンの度数
- * （{@link MEANTONE_STEP_BY_SEMITONE}）を経由する。曲全体を同じ量だけずらす用途
+ * 12平均律以外では半音をそのまま足すと格子から外れるので、既定の綴りの段数
+ * （`semitoneToStep`）を経由する。曲全体を同じ量だけずらす用途
  * （自動作曲の調決め）と、和音の基準位置を出す用途の両方で使う。
  */
-export const semitonesToUnits = (semitones: number, edo: 12 | 31): number => {
+export const semitonesToUnits = (semitones: number, edo: number): number => {
 	const within = ((semitones % 12) + 12) % 12;
 	const oct = Math.round((semitones - within) / 12);
-	const step = edo === 31 ? MEANTONE_STEP_BY_SEMITONE[within] : within;
-	return oct * UNITS_PER_OCTAVE + step * (UNITS_PER_OCTAVE / edo);
+	return (
+		oct * UNITS_PER_OCTAVE + semitoneToStep(within, edo) * unitsPerStep(edo)
+	);
 };
 
-const chordBaseUnits = (rootShift: number, edo: 12 | 31): number =>
+const chordBaseUnits = (rootShift: number, edo: number): number =>
 	(C3 / 12) * UNITS_PER_OCTAVE + semitonesToUnits(rootShift, edo);
 
 /**
@@ -97,9 +96,9 @@ const chordToneToUnits = (
 	relSemitone: number,
 	relFifth: number,
 	baseUnits: number,
-	edo: 12 | 31,
+	edo: number,
 ): Units => {
-	const within = fifthToStep(relFifth, edo) * (UNITS_PER_OCTAVE / edo);
+	const within = fifthToStep(relFifth, edo) * unitsPerStep(edo);
 	const approx = (relSemitone / 12) * UNITS_PER_OCTAVE;
 	const oct = Math.round((approx - within) / UNITS_PER_OCTAVE);
 	return units(baseUnits + oct * UNITS_PER_OCTAVE + within);
@@ -115,7 +114,7 @@ const chordToneToUnits = (
 export const spelledToUnits = (
 	semitone: number,
 	fifth: number,
-	edo: 12 | 31,
+	edo: number,
 ): Units => chordToneToUnits(semitone, fifth, 0, edo);
 
 /**
@@ -163,13 +162,15 @@ export const buildChordPlacements = (
 		rootShift,
 		bpm,
 		stepsPerBar,
-		edo = 12,
+		edo: tuningId = 12,
 	} = options;
+	// 五度圏を持たない音律（bp）は12平均律で作り、最後に格子へ丸める。
+	const edo = fifthEdo(tuningId);
 
 	const placements: ChordPlacement[] = [];
 	if (!chordStr.trim()) return placements;
 
-	const baseUnits = chordBaseUnits(rootShift, edo === 31 ? 31 : 12);
+	const baseUnits = chordBaseUnits(rootShift, edo);
 	const chordLength = stepsPerBar;
 
 	let chordData: ReturnType<typeof parseChords> = [];
@@ -217,7 +218,7 @@ export const buildChordPlacements = (
 							rel,
 							fifthOf.get(rel) ?? parsed.rootFifth,
 							baseUnits,
-							edo === 31 ? 31 : 12,
+							edo,
 						);
 				} catch {
 					continue;
@@ -379,7 +380,7 @@ export const buildChordPlacements = (
 						rel,
 						fifthOf.get(rel) ?? parsed.rootFifth,
 						baseUnits,
-						edo === 31 ? 31 : 12,
+						edo,
 					);
 			} catch {
 				return;
@@ -398,5 +399,8 @@ export const buildChordPlacements = (
 		});
 	}
 
+	if (tuningId !== edo)
+		for (const p of placements)
+			p.pitchUnits = snapToTuning(p.pitchUnits, tuningId);
 	return placements;
 };

@@ -9,6 +9,7 @@
  * 副作用ゼロ・DOM非依存なので、Worker の別バンドルからも安全に import できる。
  */
 
+import { A4_HZ, A4_UNITS, UNITS_PER_OCTAVE } from "../audio/tuning";
 import { vibratoRatio } from "../audio/vibrato";
 
 /**
@@ -16,7 +17,7 @@ import { vibratoRatio } from "../audio/vibrato";
  * Worker へも postMessage で渡すため、素の JSON で表せる形にしてある。
  */
 export type PitchSegment = {
-	/** この区間のピッチ。単位は units（1/372オクターブの整数）。 */
+	/** この区間のピッチ。単位は units。 */
 	pitch: number;
 	/** ノートの母音オンセットからの相対秒（区間の開始位置）。 */
 	atSec: number;
@@ -66,9 +67,9 @@ const MIN_GLIDE_MS = 4;
  */
 const MAX_GLIDE_SPAN_RATIO = 0.9;
 
-/** ピッチ(units) → 周波数(Hz)。A4 = 2139 units = 440Hz。 */
+/** ピッチ(units) → 周波数(Hz)。 */
 export const unitsToHz = (units: number): number =>
-	440 * 2 ** ((units - 2139) / 372);
+	A4_HZ * 2 ** ((units - A4_UNITS) / UNITS_PER_OCTAVE);
 
 /** 3次スムーズステップ（0→1 を滑らかに補間する）。 */
 const smoothstep = (u: number): number => u * u * (3 - 2 * u);

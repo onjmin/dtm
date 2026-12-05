@@ -1,6 +1,11 @@
 import type { ClipMeter } from "./audio/clip-meter";
 import type { DelayDivision } from "./audio/delay";
-import type { Units } from "./audio/tuning";
+import {
+	type Edo,
+	UNITS_PER_SEMITONE,
+	type Units,
+	unitsPerStep,
+} from "./audio/tuning";
 import type { AmkExportResult } from "./io/amk-io";
 import type { MidiSearchConfig } from "./io/midi-search";
 import type { PlayloadExportResult } from "./io/playload-io";
@@ -26,15 +31,15 @@ export const MML_END_MARKER = "#end;";
  * 「音律を変えても鳴らせる音の高さの範囲は変わらない」を保証するための不変条件。
  */
 export const PITCH_RANGE_START = 0;
-/** MIDI 127 相当。単位は 1/372オクターブ（127 × 31）。 */
-export const PITCH_RANGE_END = 3937;
+/** MIDI 127 相当（units）。 */
+export const PITCH_RANGE_END = 127 * UNITS_PER_SEMITONE;
 /**
- * 1行が受け持つピッチ幅（units）。12平均律は1半音 = 31、31平均律は1度 = 12。
+ * 1行が受け持つピッチ幅（units）。その音律の1段ぶん。
  * 行数はここから導出されるので、12平均律で128行・31平均律で328行になる。
  */
-export const unitsPerRow = (edo: number): number => 372 / edo;
+export const unitsPerRow = (edo: Edo): number => unitsPerStep(edo);
 /** その音律での行数。音域と1行あたりのピッチ幅から導出する（直接指定しないこと）。 */
-export const keyCountFor = (edo: number): number =>
+export const keyCountFor = (edo: Edo): number =>
 	Math.floor((PITCH_RANGE_END - PITCH_RANGE_START) / unitsPerRow(edo)) + 1;
 /** 12平均律の行数（従来と同じ128）。 */
 export const KEY_COUNT = keyCountFor(12);
@@ -45,9 +50,9 @@ export type Note = {
 	startStep: number;
 	durationSteps: number;
 	/**
-	 * ピッチ。単位は **1/372オクターブの整数**（`tuning.ts` 参照）。
-	 * 12平均律の1半音 = 31、31平均律の1度 = 12。MIDIノート番号ではないので注意。
-	 * dtm 1.x の `pitch`（半音）から意味が変わっている。
+	 * ピッチ。単位は **1/5,286,864オクターブの整数**（`tuning.ts` 参照）。
+	 * MIDIノート番号ではないので注意（半音は `UNITS_PER_SEMITONE`）。
+	 * dtm 2.x の 1/372オクターブからは `LEGACY_UNITS_SCALE` 倍。
 	 */
 	pitchUnits: Units;
 	velocity?: number; // 0-127, 未設定の場合は100
@@ -61,20 +66,20 @@ export type RenderConfig = {
 	 * 音律ごとに直接指定しないこと（31平均律で音域が勝手に縮む）。
 	 */
 	keyCount: number;
-	/** 音域の下端。単位は units（1/372オクターブ）。 */
+	/** 音域の下端。単位は units。 */
 	pitchRangeStart: number;
-	/** 1行が受け持つ units。{@link unitsPerRow} から導出した値を渡す。省略時は31（12平均律）。 */
+	/** 1行が受け持つ units。{@link unitsPerRow} から導出した値を渡す。省略時は12平均律の半音。 */
 	unitsPerRow?: number;
 	keyHeight: number;
 	stepWidth: number;
 	/**
-	 * 曲全体の音律（1オクターブの分割数）。省略時は12（12平均律）。
+	 * 曲全体の音律（1オクターブの分割数、または `"bp"`）。省略時は12（12平均律）。
 	 *
 	 * 音律はデータにも音声経路にも入らず、格子・記譜・表示だけに効く編集上の概念なので、
 	 * 描画設定と同じ場所に置く。MMLCore も `getConfig()` 経由でここから音律を読み、
 	 * 綴り（`#`=2度 / `+`=1度 など）を切り替える。
 	 */
-	edo?: number;
+	edo?: Edo;
 };
 
 // 外部イベント
@@ -113,7 +118,7 @@ export type LyricSyncData = {
 /** パッチ送受信用ノートデータ（ローカルIDを持たない）。 */
 export type NoteData = {
 	startStep: number;
-	/** 1/372オクターブ単位。{@link Note.pitchUnits} と同じ。 */
+	/** units。{@link Note.pitchUnits} と同じ。 */
 	pitchUnits: Units;
 	durationSteps: number;
 	velocity?: number;
@@ -122,7 +127,7 @@ export type NoteData = {
 /** パッチ削除指定（startStep + pitchUnits で音符を特定）。 */
 export type NoteRemove = {
 	startStep: number;
-	/** 1/372オクターブ単位。{@link Note.pitchUnits} と同じ。 */
+	/** units。{@link Note.pitchUnits} と同じ。 */
 	pitchUnits: Units;
 };
 
@@ -191,7 +196,7 @@ export type FadeStop = {
 export type PlayNoteEvent = {
 	trackId: string;
 	/**
-	 * ピッチ。単位は 1/372オクターブの整数（{@link Note.pitchUnits} と同じ）。
+	 * ピッチ。単位は units（{@link Note.pitchUnits} と同じ）。
 	 * 周波数へは `tuning.ts` の `unitsToHz`、SoundFont のような整数ゾーンの音源へは
 	 * `unitsToMidiDetune` を使う。{@link PlayDrumEvent.pitch} はGM打楽器のキー番号で
 	 * 音高ではないため、こちらとは別物。
@@ -367,7 +372,7 @@ export type LyricTrack = {
 	 */
 	pan: number;
 	/**
-	 * オクターブシフト -2〜+2（octave×372 units = octave オクターブぶん歌唱ピッチを上下する）。既定0。
+	 * オクターブシフト -2〜+2（octave オクターブぶん歌唱ピッチを上下する）。既定0。
 	 * 音源ごとに得意な音域が異なるため、演奏ノート（@n）のピッチをそのまま使わず
 	 * オクターブ単位でずらして歌わせるための合成専用パラメータ。
 	 * MMLでは `@@n klatt o-1 …` のように o トークンで付与する。
@@ -865,7 +870,7 @@ export type DawInstance = {
 	setTrackAudible: (trackId: string, audible: boolean) => void;
 	/**
 	 * 指定ノート位置（step, pitchUnits）のキャンバス上のピクセル座標を返す。
-	 * `pitch` の単位は units（1/372オクターブ）。
+	 * `pitch` の単位は units。
 	 * 画面外の場合は onScreen=false と方角 side を返す。
 	 * 協力DAWでのカーソル表示に使う。
 	 */

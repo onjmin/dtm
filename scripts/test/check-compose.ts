@@ -12,7 +12,11 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseChord } from "@onjmin/chord-parser";
-import { UNITS_PER_OCTAVE, UNITS_PER_SEMITONE } from "../../src/audio/tuning";
+import {
+	UNITS_PER_OCTAVE,
+	UNITS_PER_SEMITONE,
+	unitsPerStep,
+} from "../../src/audio/tuning";
 import { buildChordPlacements } from "../../src/chord/chords";
 import { buildAdvancedLayers } from "../../src/compose/advanced-layers";
 import {
@@ -157,10 +161,10 @@ console.log("● コード進行 → 伴奏の構成音");
 	});
 	const c31 = p31
 		.filter((p) => p.startStep < STEPS_PER_BAR)
-		.map((p) => p.pitchUnits / 12);
+		.map((p) => p.pitchUnits / unitsPerStep(31));
 	const d31 = p31
 		.filter((p) => p.startStep >= STEPS_PER_BAR)
-		.map((p) => p.pitchUnits / 12);
+		.map((p) => p.pitchUnits / unitsPerStep(31));
 	check(
 		"31平均律 C の長3度=10ステップ・完全5度=18ステップ",
 		c31[1] - c31[0] === 10 && c31[2] - c31[0] === 18,
@@ -2174,7 +2178,9 @@ console.log("● 界隈曲の流派テンプレート");
 					1,
 					mel.reduce((a, n) => a + (inBridge(n) ? 0 : n.durationSteps), 0),
 				);
-			m.penta.push(nigo ? home((p) => PENTA.has(p)) : durOf((p) => PENTA.has(p)));
+			m.penta.push(
+				nigo ? home((p) => PENTA.has(p)) : durOf((p) => PENTA.has(p)),
+			);
 			const byPc = Array.from({ length: 12 }, (_, k) => durOf((p) => p === k));
 			m.top5.push(
 				[...byPc]
@@ -2330,7 +2336,8 @@ console.log("● 界隈曲の流派テンプレート");
 				let sounding = 0;
 				let span = 0;
 				// 台本でリードを止めた小節（2号の長い尻尾）は数えない。鳴る所でどれだけ途切れないかを見る。
-				const leadOff = (b: number): boolean => song.flow?.bars[b]?.lead === false;
+				const leadOff = (b: number): boolean =>
+					song.flow?.bars[b]?.lead === false;
 				for (const s of song.sections) {
 					if (!s.spec.melody) continue;
 					for (let b = s.startBar; b < s.startBar + s.bars; b++)
@@ -2669,7 +2676,7 @@ for (let seed = 1; seed <= 20; seed++) {
 	);
 	check(
 		`edo31 seed=${seed} 音域が妥当`,
-		allUnits.every((u) => u > 0 && u < 3937),
+		allUnits.every((u) => u > 0 && u < 127 * UNITS_PER_SEMITONE),
 		"音域外の音がある",
 	);
 }
@@ -2944,7 +2951,7 @@ console.log("● 音階");
 			...song.submelody,
 			...song.bass,
 			...song.harmony,
-		].filter((n) => n.pitchUnits % 12 !== 0).length;
+		].filter((n) => n.pitchUnits % unitsPerStep(31) !== 0).length;
 		check(
 			`${scale.label} 31平均律で格子に乗る`,
 			offGrid === 0,

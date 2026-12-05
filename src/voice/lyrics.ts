@@ -26,7 +26,15 @@ import {
 	VoiceBank,
 	Worldline,
 } from "@onjmin/koe";
-import { UNITS_PER_SEMITONE, type Units, units } from "../audio/tuning";
+import {
+	A4_HZ,
+	A4_UNITS,
+	UNITS_PER_OCTAVE,
+	UNITS_PER_SEMITONE,
+	type Units,
+	units,
+	unitsToHz,
+} from "../audio/tuning";
 import { VIBRATO_MIN_SEC } from "../audio/vibrato";
 import { lookupTable } from "../lookup-table";
 import type {
@@ -1314,13 +1322,12 @@ const FORMANTS: Record<string, [number, number]> = {
 };
 
 /**
- * ピッチ(units) → 周波数(Hz)。単位は 1/372オクターブの整数（A4 = 2139 units = 440Hz）。
- * koe/worldline は Hz を受けるので、31平均律の音もそのまま連続ピッチとして鳴る。
+ * ピッチ(units) → 周波数(Hz)。
+ * koe/worldline は Hz を受けるので、どの音律の音もそのまま連続ピッチとして鳴る。
  */
-const unitsToFreq = (units: number): number =>
-	440 * 2 ** ((units - 2139) / 372);
+const unitsToFreq = (units: number): number => unitsToHz(units as Units);
 /** units → MIDIノート番号（小数）。多音階音源の最寄りピッチ選択に使う。 */
-const unitsToMidiFloat = (units: number): number => units / 31;
+const unitsToMidiFloat = (units: number): number => units / UNITS_PER_SEMITONE;
 
 /**
  * klatt風フォルマント合成モデルを生成する。
@@ -3243,8 +3250,8 @@ export const createKoeVoice = async (
 			hz = toneViewFor(null).referenceHz;
 		}
 		if (!hz || hz <= 0) return undefined;
-		// Hz → units（A4 = 2139 units = 440Hz、1オクターブ = 372 units）
-		return Math.round(2139 + 372 * Math.log2(hz / 440));
+		// Hz → units
+		return Math.round(A4_UNITS + UNITS_PER_OCTAVE * Math.log2(hz / A4_HZ));
 	};
 
 	model.stopAll = () => {
@@ -3472,7 +3479,7 @@ export const pickBreathSample = <T extends { sec: number; peakAt: number }>(
 export type StreamVoiceNote = {
 	syllable: LyricSyllable;
 	/**
-	 * ピッチ。単位は units（1/372オクターブ）。koe は Hz を受けるので、
+	 * ピッチ。単位は units。koe は Hz を受けるので、
 	 * ここから直接 Hz へ変換して歌わせる（整数MIDIノートに丸めない）。
 	 * 継続記号で複数ノートが結合されている場合は**先頭区間**のピッチ。
 	 */
@@ -4086,12 +4093,12 @@ const STREAM_POLL_MS = 100;
 const OCTAVE_UNISON_PEAK_SCALE = 0.6;
 
 /**
- * オクターブユニゾンで重ねる声のピッチ差。単位は units（1/372オクターブ）。
- * 1オクターブ = 372 units。半音の12ではないので注意（半音の値を足すと
+ * オクターブユニゾンで重ねる声のピッチ差。単位は units。
+ * 半音の12ではないので注意（半音の値を足すと
  * 0.4半音ほどずれた不協和な重ねになる）。
  */
 const octaveUnisonOffsets = (mode: OctaveUnisonMode | undefined): number[] => {
-	const OCT = 372;
+	const OCT = UNITS_PER_OCTAVE;
 	switch (mode) {
 		case "down":
 			return [-OCT];
@@ -5353,8 +5360,8 @@ export const createSingingVoices = (
 		const v = await load(model);
 		if (!v?.speak || o.signal?.aborted) return null;
 		// 基準ピッチは音源ロード後でないと取れない（マニフェストの収録ピッチ）。
-		// 取れなければ A3 相当（2139 - 372 = 1767 units）で話す。
-		const reference = v.speechReferenceUnits?.() ?? 1767;
+		// 取れなければ A3 相当で話す。
+		const reference = v.speechReferenceUnits?.() ?? A4_UNITS - UNITS_PER_OCTAVE;
 		const offset = Math.max(
 			-SPEAK_PITCH_OFFSET_MAX,
 			Math.min(SPEAK_PITCH_OFFSET_MAX, o.pitchOffset ?? 0),
