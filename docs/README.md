@@ -38,6 +38,7 @@ GitHub Pages の公開物（typedoc と `demo/`）は CI が `docs/` を作り�
   - [neutrino-sing.md](guide/neutrino-sing.md) — NEUTRINO で歌わせる（中継サーバーの起動と仕組み）
   - [openutau-sing.md](guide/openutau-sing.md) — OpenUtau（DiffSinger・ENUNU）で歌わせる（CLI の組み立てと歌い手の下ごしらえ）
   - [sinsy-sing.md](guide/sinsy-sing.md) — Sinsy で歌わせる（WSL の pysinsy を中継サーバーで呼ぶ）
+- [piapro-song-production.md](guide/piapro-song-production.md) — ミク V4X（ピアプロスタジオ）で 1 曲を仕上げるときの手順と分かったこと（調声・音域・ミックスの物差し・生っぽいベースとドラム・歌詞の聞こえ方）
 
 ## research/
 

@@ -121,6 +121,16 @@ ENG_END = [0, 0, 0, .1, .1, .1, .1, .1, .1, .2, .2, .2, .2, .2, .2]
 STYLES = {
     "yuhi": {},
     "deco": {"scoop": 0, "trans": 0, "vib": 0, "fine": 1.0, "early": 1, "hold_end": 0.8, "delay": 0},
+    "human": {"scoop": 0, "trans": 0, "fine": 1.0, "templ": 1, "delay": 0},
+}
+
+# 人が耳で直した夕日坂（VSQX）の PIT を、音の境目の前後で移りの種類ごとに中央値を取った形（|音程| 1 半音あたり、-80〜+200ms を 10ms 刻み）。
+# 同じ音符・同じ工程で PIT だけ入れると 2度の移りが 29→17ms になった（12-05 切り分け）。前に溜めて頭で行き過ぎ、少し沈んで戻る。
+HUMAN_TR = {
+    "up2": [0, .015, .015, .001, -.03, -.065, -.033, .042, .179, .087, .022, -.059, -.131, -.171, -.201, -.238, -.259, -.219, -.196, -.176, -.163, -.091, -.052, -.003, .032, .042, .056, .054, 0],
+    "dn2": [0, -.065, -.113, -.145, -.117, -.04, -.049, -.156, .063, .066, .055, .039, .043, .012, -.022, -.038, -.039, -.05, -.033, -.015, -.011, -.002, .02, .031, .046, .062, .062, .071, 0],
+    "upL": [0, -.025, -.057, -.103, -.142, -.152, -.128, -.097, -.055, -.029, -.095, -.133, -.172, -.189, -.189, -.156, -.141, -.096, -.07, -.05, -.041, -.018, .001, .017, .02, .021, .013, .008, 0],
+    "dnL": [0, .018, .032, .039, .038, .04, .065, .085, .135, .075, -.029, -.059, -.048, -.058, -.057, -.05, -.027, -.019, -.018, -.005, -.004, .002, .003, .006, .011, .02, .017, .018, 0],
 }
 
 
@@ -131,11 +141,18 @@ def _table(tab, t_ms):
     return tab[i] * (1 - f) + tab[i + 1] * f
 
 
+def _tr(tab, t_ms):
+    x = (t_ms + 80) / 10
+    i = max(0, min(len(tab) - 2, int(x)))
+    f = min(1, max(0, x - i))
+    return tab[i] * (1 - f) + tab[i + 1] * f
+
+
 def tune(song, seed=1, amt=None, style="yuhi"):
     """amt: 各技法の強さの倍率 {"scoop","trans","fall","vib","dyn","bre","fine","snap","over","hold_end"}。
     "tail","devoice","delay","vel" は 0 で音符の手直しを切る。style は STYLES の名前（amt が上書きする）。"""
     A = {"scoop": 1.0, "trans": 1.0, "fall": 0, "vib": 1.0, "dyn": 3.0, "bre": 1.0, "fine": 1.0,
-         "snap": 0, "over": 0, "hold_end": 0, "early": 0,
+         "snap": 0, "over": 0, "hold_end": 0, "early": 0, "templ": 0,
          "tail": 0, "devoice": 0, "delay": 1, "vel": 1, **STYLES[style], **(amt or {})}
     rnd = random.Random(seed)
     bpm = song["bpm"]
@@ -199,6 +216,7 @@ def tune(song, seed=1, amt=None, style="yuhi"):
                 # 境目の前に移り切る（中心と幅は手本の実測、ロジスティック曲線）
                 # エンジンは子音の分（約 30ms）だけ早く次の音の高さに切り替えるので、PIT の基準もそこで切り替える
                 c, w = (T(-50), T(12)) if 0 < iv < 3 else (T(-40), T(9)) if -3 < iv < 0 else (T(-35), T(10))
+                w = max(1, round(w * A.get("early_w", 1)))  # 移りの幅（1 未満で速く。V4X の歌ってみた 6 曲は 2度の移り 12〜29ms、12-05 実測）
                 if prev["dur"] >= T(280) and abs(iv) >= 3:  # 長い音から 3 度以上動く所（手本では句の継ぎ目）はゆっくり 200ms ほどかけて移る
                     c, w = T(-110), T(30)
                 lo_t = t0 - min(T(260), prev["dur"] * 0.6)
@@ -209,6 +227,11 @@ def tune(song, seed=1, amt=None, style="yuhi"):
                 Lb = min(T(200), prev["dur"] * 0.45)
                 add(pit, t0 - Lb, t0, lambda t: A["early"] * 1.3 * math.sin(0.5 * math.pi * (t - (t0 - Lb)) / Lb) ** 2)
                 add(pit, t0, t0 + T(30), lambda t: A["early"] * 1.3 * (1 - (t - t0) / T(30)))
+            if A["templ"] and prev and iv and prev["tick"] + prev["dur"] >= t0 - T(20):
+                tab = HUMAN_TR[("up" if iv > 0 else "dn") + ("2" if abs(iv) <= 2 else "L")]
+                a_ = t0 - min(T(80), prev["dur"] * 0.5)
+                b_ = t0 + min(T(200), d * 0.8)
+                add(pit, a_, b_, lambda t, tab=tab: A["templ"] * abs(iv) * _tr(tab, (t - t0) / TPQ * 60 / bpm * 1000))
             if A["snap"] and prev and abs(iv) >= 1 and prev["tick"] + prev["dur"] >= t0 - T(10):
                 tab = ENG_UP if iv > 0 else ENG_DOWN
                 lo_t = t0 - min(T(100), prev["dur"] * 0.5)

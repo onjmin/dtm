@@ -22,7 +22,9 @@ g[f < 200] = np.minimum(g[f < 200], 0); g[f < 90] = -24  # 低域は伴奏のに
 g = np.clip(g, -12, 12)
 fir = ss.firwin2(2047, f/(sr/2), 10**(g/20))
 y = ss.fftconvolve(x, fir, "same")
-board = Pedalboard([Compressor(threshold_db=-22, ratio=3, attack_ms=5, release_ms=80)])
+import os
+# 圧縮の強さは環境変数で（既定は今まで通り）。V4X の歌ってみた 6 曲は声のピーク差 2.5〜4.8 dB（12-05 実測）
+board = Pedalboard([Compressor(threshold_db=float(os.environ.get("VCOMP_TH", -22)), ratio=float(os.environ.get("VCOMP_RATIO", 3)), attack_ms=5, release_ms=80)])
 y = board(y.astype(np.float32), sr)
 st = np.stack([y, y])
 # 左右で少しずらした重ね（ダブル風）と残響
