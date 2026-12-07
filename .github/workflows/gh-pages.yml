@@ -45,6 +45,7 @@ jobs:
           cp demo/embed.html docs/demo/embed.html
           cp demo/embed-chord.html docs/demo/embed-chord.html
           cp demo/bgm.html docs/demo/bgm.html
+          cp demo/hum2midi.html docs/demo/hum2midi.html
           cp demo/tailwind.css docs/demo/tailwind.css
           cp -r demo/fonts docs/demo/fonts
           cp dist/index.mjs docs/demo/index.mjs

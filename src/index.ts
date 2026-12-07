@@ -141,6 +141,8 @@ export {
 	musicXmlToNotes,
 	parseMusicXML,
 } from "./io/musicxml-io";
+// 鼻歌の採譜（hum2midi）— メトロノームに合わせた録音を格子に乗った単旋律にして MML / MIDI へ
+export * from "./io/hum-transcribe";
 // Playload（ZX Spectrum 128 PLAY文）出力 — 先頭3トラックをブラウザゲームエンジン向けに出力
 export * from "./io/playload-io";
 // UST（UTAU）入出力 — 歌詞付きで読み込み、選択中のトラックを書き出す

@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="https://i.imgur.com/6S6JMjy.png" />
+    <title>hum2midi — 鼻歌を MML / MIDI に</title>
+    <meta name="description"
+        content="メトロノームに合わせて鼻歌を歌うと、拍に揃った MML（dtm 形式）と MIDI にします。ブラウザだけで動き、録音はどこにも送りません。" />
+    <meta property="og:title" content="hum2midi" />
+    <meta property="og:description" content="メトロノームに合わせた鼻歌を、拍に揃った MML / MIDI に。ブラウザだけで動きます。" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://onjmin.github.io/dtm/demo/hum2midi.html" />
+    <style>
+        @font-face {
+            font-family: 'k8x12';
+            src: url('fonts/k8x12.woff') format('woff');
+        }
+
+        :root {
+            --black: #000000;
+            --navy: #1d2b53;
+            --purple: #7e2553;
+            --gray: #5f574f;
+            --silver: #c2c3c7;
+            --white: #fff1e8;
+            --red: #ff004d;
+            --orange: #ffa300;
+            --yellow: #ffec27;
+            --green: #00e436;
+            --cyan: #29adff;
+            --lavend: #83769c;
+            --pink: #ff77a8;
+        }
+
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            background: var(--black);
+            color: var(--white);
+            font-family: 'k8x12', ui-monospace, monospace;
+            font-size: 16px;
+            line-height: 1.5;
+        }
+
+        main {
+            max-width: 960px;
+            margin: 0 auto;
+            padding: 16px;
+        }
+
+        h1 {
+            font-size: 28px;
+            margin: 8px 0 0;
+            color: var(--yellow);
+            letter-spacing: 1px;
+        }
+
+        .lead {
+            color: var(--silver);
+            margin: 4px 0 16px;
+        }
+
+        section {
+            border: 2px solid var(--navy);
+            background: #0b1226;
+            padding: 12px;
+            margin-bottom: 12px;
+        }
+
+        section > h2 {
+            font-size: 18px;
+            margin: 0 0 8px;
+            color: var(--cyan);
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+            gap: 8px 12px;
+        }
+
+        label {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            font-size: 14px;
+            color: var(--silver);
+        }
+
+        label.check {
+            flex-direction: row;
+            align-items: center;
+            gap: 6px;
+        }
+
+        input,
+        select,
+        textarea,
+        button {
+            font: inherit;
+            color: var(--white);
+            background: var(--black);
+            border: 2px solid var(--gray);
+            padding: 4px 6px;
+        }
+
+        input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            accent-color: var(--green);
+        }
+
+        button {
+            cursor: pointer;
+            border-color: var(--lavend);
+            background: var(--navy);
+            padding: 6px 12px;
+        }
+
+        button:hover:not(:disabled) {
+            border-color: var(--yellow);
+        }
+
+        button:disabled {
+            opacity: .4;
+            cursor: default;
+        }
+
+        button.rec {
+            background: var(--purple);
+            border-color: var(--red);
+            font-size: 20px;
+            padding: 8px 20px;
+        }
+
+        button.rec.on {
+            background: var(--red);
+            color: var(--white);
+        }
+
+        .row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .beats {
+            display: flex;
+            gap: 6px;
+        }
+
+        .beat {
+            width: 26px;
+            height: 26px;
+            border: 2px solid var(--gray);
+            display: grid;
+            place-items: center;
+            font-size: 13px;
+            color: var(--gray);
+        }
+
+        .beat.on {
+            background: var(--yellow);
+            color: var(--black);
+            border-color: var(--yellow);
+        }
+
+        .beat.on.head {
+            background: var(--red);
+            border-color: var(--red);
+            color: var(--white);
+        }
+
+        #status {
+            color: var(--orange);
+            min-height: 1.5em;
+        }
+
+        #status.err {
+            color: var(--red);
+        }
+
+        .hint {
+            color: var(--lavend);
+            font-size: 13px;
+        }
+
+        canvas {
+            width: 100%;
+            height: 260px;
+            display: block;
+            background: #05080f;
+            border: 2px solid var(--navy);
+            image-rendering: pixelated;
+        }
+
+        textarea {
+            width: 100%;
+            min-height: 90px;
+            resize: vertical;
+            font-family: ui-monospace, monospace;
+            font-size: 14px;
+        }
+
+        #editor {
+            min-height: 40px;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        footer {
+            color: var(--gray);
+            font-size: 13px;
+            text-align: center;
+            padding: 16px;
+        }
+
+        footer a {
+            color: var(--lavend);
+        }
+    </style>
+</head>
+
+<body>
+    <main>
+        <h1>hum2midi</h1>
+        <p class="lead">メトロノームに合わせて鼻歌を歌うと、拍に揃った MML（dtm 形式）と MIDI にします。<br>
+            処理はすべてこのブラウザの中で行い、録音はどこにも送りません。イヤホンを使うと、メトロノームの音を拾わずに済みます。</p>
+
+        <section>
+            <h2>1. 設定</h2>
+            <div class="grid">
+                <label>テンポ（BPM）<input id="bpm" type="number" min="40" max="240" value="100" /></label>
+                <label>拍子
+                    <select id="beats">
+                        <option value="4" selected>4/4</option>
+                        <option value="3">3/4</option>
+                        <option value="2">2/4</option>
+                    </select>
+                </label>
+                <label>カウントイン（小節）
+                    <select id="countIn">
+                        <option value="1" selected>1</option>
+                        <option value="2">2</option>
+                    </select>
+                </label>
+                <label>録音する小節数（0 = 停止を押すまで）<input id="bars" type="number" min="0" max="64" value="8" /></label>
+                <label>格子（音符の細かさ）
+                    <select id="grid">
+                        <option value="8">8分音符</option>
+                        <option value="12">3連8分</option>
+                        <option value="16" selected>16分音符</option>
+                        <option value="24">3連16分</option>
+                    </select>
+                </label>
+                <label>声の高さ
+                    <select id="range">
+                        <option value="auto" selected>自動（C2〜B5）</option>
+                        <option value="high">高め（D3〜C6）</option>
+                        <option value="low">低め（C2〜B4）</option>
+                    </select>
+                </label>
+                <label>移調（半音）<input id="transpose" type="number" min="-24" max="24" value="0" /></label>
+                <label>メトロノームの音量<input id="metVol" type="range" min="0" max="100" value="60" /></label>
+                <label>遅れの補正（ミリ秒）<input id="latency" type="number" min="-500" max="1000" step="5" value="0" /></label>
+                <label class="check"><input id="autoLatency" type="checkbox" checked />遅れを自動で見積もる</label>
+                <label class="check"><input id="smooth" type="checkbox" checked />しゃくりをまとめる</label>
+            </div>
+            <p class="hint">設定を変えると、録り直さずに解析し直します（テンポ・拍子・カウントインは録音時の値を使います）。</p>
+        </section>
+
+        <section>
+            <h2>2. 録音</h2>
+            <div class="row">
+                <button id="recBtn" class="rec">● 録音</button>
+                <div class="beats" id="beatsView"></div>
+                <span id="barView" class="hint"></span>
+            </div>
+            <p id="status"></p>
+            <details>
+                <summary class="hint">録音済みのファイルから作る</summary>
+                <div class="row" style="margin-top:8px">
+                    <input id="fileInput" type="file" accept="audio/*" />
+                    <label>1小節目の頭（秒）<input id="fileStart" type="number" min="0" step="0.01" value="0" /></label>
+                    <button id="fileBtn">解析</button>
+                </div>
+                <p class="hint">上のテンポ・拍子で、指定した秒から1小節目として解析します。</p>
+            </details>
+        </section>
+
+        <section id="resultSec" class="hidden">
+            <h2>3. 結果</h2>
+            <canvas id="roll" width="1800" height="520"></canvas>
+            <p class="hint">点＝声の高さ、帯＝採譜した音符、縦線＝拍（太線は小節）。</p>
+            <div class="row" style="margin:8px 0">
+                <button id="playMml">▶ 採譜を再生</button>
+                <button id="playRec">▶ 録音を再生</button>
+                <button id="playBoth">▶ 重ねて再生</button>
+                <button id="stopAll">■ 停止</button>
+            </div>
+            <label>MML（dtm 形式）<textarea id="mmlOut" readonly></textarea></label>
+            <div class="row" style="margin-top:8px">
+                <button id="copyMml">MML をコピー</button>
+                <button id="dlMml">MML を保存</button>
+                <button id="dlMidi">MIDI を保存</button>
+                <button id="dlWav">録音を保存（WAV）</button>
+            </div>
+            <p class="hint">下の DAW で直した内容は、コピー・保存に反映されます。解析し直すと DAW の内容は置き換わります。</p>
+        </section>
+
+        <section id="editorSec" class="hidden">
+            <h2>4. 直す（dtm）</h2>
+            <div id="editor"></div>
+        </section>
+    </main>
+
+    <footer>
+        hum2midi — <a href="https://github.com/onjmin/dtm">onjmin/dtm</a> ・ AGPL-3.0
+    </footer>
+
+    <script type="module">
+        const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+        const DTM = await import(isLocal
+            ? new URL('./dist/index.mjs', location.origin).href
+            : './index.mjs');
+        const { createDtmStudio, detectPitch, segmentHum, estimateLatency, humToMML, humToMidi, encodeWavPCM16 } = DTM;
+
+        const $ = (id) => document.getElementById(id);
+        const num = (id) => Number($(id).value);
+        const status = (msg, err = false) => {
+            $('status').textContent = msg;
+            $('status').classList.toggle('err', err);
+        };
+
+        let studio = null;
+        const getStudio = async () => {
+            studio ??= await createDtmStudio();
+            return studio;
+        };
+
+        // ── 状態 ──
+        /** 解析対象: { samples, sampleRate, startTime(秒), bpm, beatsPerBar, baseLatency(秒) } */
+        let take = null;
+        /** 声の高さの設定ごとのフレームのキャッシュ */
+        let framesCache = new Map();
+        let notes = [];
+        let mml = '';
+        let usedLatency = 0;
+        let daw = null;
+
+        const RANGES = { auto: [65, 1000], high: [145, 1050], low: [65, 500] };
+
+        // ── 拍の表示 ──
+        const renderBeats = (n, active = -1) => {
+            const v = $('beatsView');
+            v.innerHTML = '';
+            for (let i = 0; i < n; i++) {
+                const d = document.createElement('div');
+                d.className = 'beat' + (i === active ? ' on' : '') + (i === active && i === 0 ? ' head' : '');
+                d.textContent = String(i + 1);
+                v.appendChild(d);
+            }
+        };
+        renderBeats(num('beats'));
+        $('beats').addEventListener('change', () => renderBeats(num('beats')));
+
+        // ── 録音 ──
+        let rec = null;
+
+        const click = (ctx, dest, when, head) => {
+            const o = ctx.createOscillator();
+            const g = ctx.createGain();
+            o.frequency.value = head ? 1760 : 1175;
+            g.gain.setValueAtTime(0, when);
+            g.gain.linearRampToValueAtTime(head ? 1 : 0.6, when + 0.002);
+            g.gain.exponentialRampToValueAtTime(0.001, when + 0.05);
+            o.connect(g).connect(dest);
+            o.start(when);
+            o.stop(when + 0.06);
+        };
+
+        const startRecording = async () => {
+            const s = await getStudio();
+            const ctx = s.audioContext;
+            if (ctx.state === 'suspended') await ctx.resume();
+            let stream;
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({
+                    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+                });
+            } catch (e) {
+                status(`マイクを使えませんでした: ${e.message}`, true);
+                return;
+            }
+            stopPlayback();
+            const bpm = num('bpm');
+            const beatsPerBar = num('beats');
+            const countIn = num('countIn');
+            const bars = num('bars');
+            const spb = 60 / bpm;
+            const bufSize = 2048;
+            const src = ctx.createMediaStreamSource(stream);
+            const proc = ctx.createScriptProcessor(bufSize, 1, 1);
+            const mute = ctx.createGain();
+            mute.gain.value = 0;
+            const met = ctx.createGain();
+            met.gain.value = (num('metVol') / 100) * 0.5;
+            met.connect(ctx.destination);
+            const chunks = [];
+            let firstPlayback = null;
+            proc.onaudioprocess = (e) => {
+                if (firstPlayback === null) firstPlayback = e.playbackTime;
+                chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+            };
+            src.connect(proc);
+            proc.connect(mute).connect(ctx.destination);
+
+            const t0 = ctx.currentTime + 0.4; // 最初のカウント
+            const songStart = t0 + countIn * beatsPerBar * spb;
+            const endAt = bars > 0 ? songStart + bars * beatsPerBar * spb : Infinity;
+            let nextBeat = 0;
+            const schedule = () => {
+                const horizon = ctx.currentTime + 0.3;
+                while (t0 + nextBeat * spb < Math.min(horizon, endAt - 0.01)) {
+                    click(ctx, met, t0 + nextBeat * spb, nextBeat % beatsPerBar === 0);
+                    nextBeat++;
+                }
+            };
+            schedule();
+            const timer = setInterval(() => {
+                schedule();
+                if (ctx.currentTime >= endAt + 0.3) stopRecording();
+            }, 50);
+            const draw = () => {
+                if (!rec) return;
+                const t = ctx.currentTime - t0;
+                if (t >= 0) {
+                    const beat = Math.floor(t / spb);
+                    renderBeats(beatsPerBar, beat % beatsPerBar);
+                    const bar = Math.floor(beat / beatsPerBar) - countIn + 1;
+                    $('barView').textContent = bar <= 0
+                        ? `カウント ${beat % beatsPerBar + 1}`
+                        : `${bar} 小節目${bars > 0 ? ` / ${bars}` : ''}`;
+                }
+                requestAnimationFrame(draw);
+            };
+            rec = { ctx, stream, src, proc, mute, met, chunks, timer, songStart, bufSize, bpm, beatsPerBar, get firstPlayback() { return firstPlayback; } };
+            requestAnimationFrame(draw);
+            $('recBtn').textContent = '■ 停止';
+            $('recBtn').classList.add('on');
+            status('カウントの後、1小節目から歌ってください。');
+        };
+
+        const stopRecording = () => {
+            if (!rec) return;
+            const r = rec;
+            rec = null;
+            clearInterval(r.timer);
+            r.met.disconnect();
+            r.src.disconnect();
+            r.proc.disconnect();
+            r.mute.disconnect();
+            r.proc.onaudioprocess = null;
+            for (const tr of r.stream.getTracks()) tr.stop();
+            $('recBtn').textContent = '● 録音';
+            $('recBtn').classList.remove('on');
+            $('barView').textContent = '';
+            renderBeats(r.beatsPerBar);
+            if (r.firstPlayback === null || r.chunks.length === 0) {
+                status('音が録れませんでした。', true);
+                return;
+            }
+            const len = r.chunks.reduce((n, c) => n + c.length, 0);
+            const samples = new Float32Array(len);
+            let o = 0;
+            for (const c of r.chunks) {
+                samples.set(c, o);
+                o += c.length;
+            }
+            const sr = r.ctx.sampleRate;
+            // 最初のバッファの入力は playbackTime より1バッファ分前に録られている
+            const recOrigin = r.firstPlayback - r.bufSize / sr;
+            // 聞こえるクリックは出力の遅れぶん遅い
+            const outLat = (r.ctx.outputLatency || r.ctx.baseLatency || 0);
+            take = {
+                samples, sampleRate: sr,
+                startTime: r.songStart - recOrigin,
+                baseLatency: outLat,
+                bpm: r.bpm, beatsPerBar: r.beatsPerBar,
+            };
+            framesCache = new Map();
+            analyze();
+        };
+
+        $('recBtn').addEventListener('click', () => (rec ? stopRecording() : startRecording()));
+
+        // ── ファイルから ──
+        $('fileBtn').addEventListener('click', async () => {
+            const f = $('fileInput').files?.[0];
+            if (!f) {
+                status('ファイルを選んでください。', true);
+                return;
+            }
+            try {
+                const s = await getStudio();
+                const buf = await s.audioContext.decodeAudioData(await f.arrayBuffer());
+                const ch = buf.getChannelData(0);
+                let samples = ch;
+                if (buf.numberOfChannels > 1) {
+                    const r = buf.getChannelData(1);
+                    samples = new Float32Array(ch.length);
+                    for (let i = 0; i < ch.length; i++) samples[i] = (ch[i] + r[i]) / 2;
+                }
+                take = {
+                    samples, sampleRate: buf.sampleRate,
+                    startTime: num('fileStart'), baseLatency: 0,
+                    bpm: num('bpm'), beatsPerBar: num('beats'),
+                };
+                framesCache = new Map();
+                analyze();
+            } catch (e) {
+                status(`読み込めませんでした: ${e.message}`, true);
+            }
+        });
+
+        // ── 解析 ──
+        const analyze = () => {
+            if (!take) return;
+            const rangeKey = $('range').value;
+            let frames = framesCache.get(rangeKey);
+            if (!frames) {
+                const [minHz, maxHz] = RANGES[rangeKey];
+                frames = detectPitch(take.samples, take.sampleRate, { minHz, maxHz });
+                framesCache.set(rangeKey, frames);
+            }
+            const base = take.startTime + take.baseLatency + num('latency') / 1000;
+            const est = $('autoLatency').checked ? estimateLatency(frames, take.bpm, base) : 0;
+            usedLatency = take.baseLatency + num('latency') / 1000 + est;
+            const startTime = base + est;
+            notes = segmentHum(frames, {
+                bpm: take.bpm,
+                startTime,
+                grid: num('grid'),
+                beatsPerBar: take.beatsPerBar,
+                smooth: $('smooth').checked,
+                transpose: num('transpose'),
+            });
+            mml = humToMML(notes, { bpm: take.bpm, beatsPerBar: take.beatsPerBar });
+            $('mmlOut').value = mml;
+            $('resultSec').classList.remove('hidden');
+            drawRoll(frames, startTime);
+            const latMs = Math.round(usedLatency * 1000);
+            status(notes.length
+                ? `${notes.length} 音を採譜しました（BPM ${take.bpm}・遅れの補正 ${latMs} ms${est ? `、うち自動 ${Math.round(est * 1000)} ms` : ''}）。`
+                : '音符が見つかりませんでした。声が小さいか、1小節目より前に歌い終わっています。', !notes.length);
+            loadIntoEditor();
+        };
+
+        for (const id of ['grid', 'range', 'transpose', 'latency', 'autoLatency', 'smooth'])
+            $(id).addEventListener('change', analyze);
+
+        // ── 表示 ──
+        const drawRoll = (frames, startTime) => {
+            const cv = $('roll');
+            const g = cv.getContext('2d');
+            const W = cv.width, H = cv.height;
+            g.fillStyle = '#05080f';
+            g.fillRect(0, 0, W, H);
+            const secPerStep = 60 / take.bpm / 48;
+            const stepsPerBar = 48 * take.beatsPerBar;
+            const lastStep = Math.max(stepsPerBar, ...notes.map((n) => n.startStep + n.durationSteps));
+            const totalBars = Math.ceil(lastStep / stepsPerBar);
+            const t0 = startTime - 60 / take.bpm; // 1拍前から
+            const t1 = startTime + totalBars * stepsPerBar * secPerStep;
+            const tr = num('transpose');
+            const voicedMidi = frames.filter((f) => f.midi !== null && f.time >= t0 && f.time <= t1).map((f) => f.midi + tr);
+            const all = [...voicedMidi, ...notes.map((n) => n.midi)];
+            const lo = Math.floor(Math.min(...all, 60)) - 2;
+            const hi = Math.ceil(Math.max(...all, 72)) + 2;
+            const x = (t) => ((t - t0) / (t1 - t0)) * W;
+            const y = (m) => H - ((m - lo) / (hi - lo)) * H;
+            const rowH = H / (hi - lo);
+            // 鍵盤の段
+            for (let m = lo; m < hi; m++) {
+                if ([1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12)) {
+                    g.fillStyle = '#0b1226';
+                    g.fillRect(0, y(m + 0.5), W, rowH);
+                }
+                if (m % 12 === 0) {
+                    g.fillStyle = '#5f574f';
+                    g.font = '20px monospace';
+                    g.fillText(`C${m / 12 - 1}`, 4, y(m) + 6);
+                }
+            }
+            // 拍・小節
+            for (let b = 0; b <= totalBars * take.beatsPerBar; b++) {
+                const xx = x(startTime + b * 48 * secPerStep);
+                g.fillStyle = b % take.beatsPerBar === 0 ? '#83769c' : '#1d2b53';
+                g.fillRect(xx, 0, b % take.beatsPerBar === 0 ? 3 : 1, H);
+            }
+            // 音符
+            g.fillStyle = 'rgba(0, 228, 54, 0.55)';
+            g.strokeStyle = '#00e436';
+            g.lineWidth = 2;
+            for (const n of notes) {
+                const xa = x(startTime + n.startStep * secPerStep);
+                const xb = x(startTime + (n.startStep + n.durationSteps) * secPerStep);
+                g.fillRect(xa, y(n.midi + 0.5), xb - xa - 2, rowH);
+                g.strokeRect(xa, y(n.midi + 0.5), xb - xa - 2, rowH);
+            }
+            // 声の高さ
+            g.fillStyle = '#ffec27';
+            for (const f of frames) {
+                if (f.midi === null || f.time < t0 || f.time > t1) continue;
+                g.fillRect(x(f.time) - 2, y(f.midi + tr) - 2, 4, 4);
+            }
+        };
+
+        // ── DAW ──
+        const loadIntoEditor = async () => {
+            if (!notes.length) return;
+            const s = await getStudio();
+            $('editorSec').classList.remove('hidden');
+            if (!daw) {
+                daw = s.mountEditor($('editor'), { initialMML: mml });
+            } else {
+                daw.loadMML(mml);
+            }
+        };
+        const currentMml = () => (daw ? daw.getMML().full : mml);
+
+        // ── 再生 ──
+        let playing = [];
+        const stopPlayback = () => {
+            for (const p of playing) {
+                try { p.stop(); } catch { }
+            }
+            playing = [];
+            daw?.stop?.();
+        };
+        const playRecording = async (fromStart) => {
+            const s = await getStudio();
+            const ctx = s.audioContext;
+            if (ctx.state === 'suspended') await ctx.resume();
+            const buf = ctx.createBuffer(1, take.samples.length, take.sampleRate);
+            buf.copyToChannel(take.samples, 0);
+            const node = ctx.createBufferSource();
+            node.buffer = buf;
+            node.connect(ctx.destination);
+            const offset = fromStart ? Math.max(0, take.startTime + usedLatency) : 0;
+            node.start(ctx.currentTime + 0.05, offset);
+            playing.push(node);
+        };
+        const playMml = async () => {
+            const s = await getStudio();
+            if (s.audioContext.state === 'suspended') await s.audioContext.resume();
+            playing.push(s.play(currentMml()));
+        };
+        $('playMml').addEventListener('click', async () => { stopPlayback(); await playMml(); });
+        $('playRec').addEventListener('click', async () => { stopPlayback(); await playRecording(false); });
+        $('playBoth').addEventListener('click', async () => {
+            stopPlayback();
+            await Promise.all([playMml(), playRecording(true)]);
+        });
+        $('stopAll').addEventListener('click', stopPlayback);
+
+        // ── 書き出し ──
+        const download = (blob, name) => {
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = name;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        };
+        const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
+        $('copyMml').addEventListener('click', async () => {
+            await navigator.clipboard.writeText(currentMml());
+            status('MML をコピーしました。');
+        });
+        $('dlMml').addEventListener('click', () =>
+            download(new Blob([currentMml()], { type: 'text/plain' }), `hum2midi-${stamp()}.mml`));
+        $('dlMidi').addEventListener('click', () =>
+            download(daw ? daw.exportMIDI() : humToMidi(notes, { bpm: take.bpm, beatsPerBar: take.beatsPerBar }), `hum2midi-${stamp()}.mid`));
+        $('dlWav').addEventListener('click', () =>
+            download(encodeWavPCM16([take.samples], take.sampleRate), `hum2midi-${stamp()}.wav`));
+    </script>
+</body>
+
+</html>

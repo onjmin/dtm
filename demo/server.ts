@@ -19,6 +19,9 @@ app.get("/embed-chord.html", serveStatic({ path: "./demo/embed-chord.html" }));
 // ヘッドレスBGM再生デモページ
 app.get("/bgm.html", serveStatic({ path: "./demo/bgm.html" }));
 
+// 鼻歌の採譜（hum2midi）
+app.get("/hum2midi.html", serveStatic({ path: "./demo/hum2midi.html" }));
+
 // デモページ用のビルド済み CSS
 app.get("/tailwind.css", serveStatic({ path: "./demo/tailwind.css" }));
 app.get("/fonts/*", serveStatic({ root: "./demo" }));

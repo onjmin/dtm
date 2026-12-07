@@ -8,6 +8,7 @@ MML を中間言語に用いた、モバイルファーストな DAW / ピアノ
 
 - [DAW エディタ・プレイヤーデモ (demo/index.html)](https://onjmin.github.io/dtm/demo)
 - [ヘッドレス再生・コード進行プレイヤーデモ (demo/bgm.html)](https://onjmin.github.io/dtm/demo/bgm.html)
+- [hum2midi — 鼻歌を MML / MIDI に (demo/hum2midi.html)](https://onjmin.github.io/dtm/demo/hum2midi.html)（[使い方](./docs/guide/hum2midi.md)）
 - [API リファレンス（typedoc）](https://onjmin.github.io/dtm) ・ [npm](https://www.npmjs.com/package/@onjmin/dtm)
 - [文書の目次 (docs/)](./docs/README.md)
 

@@ -30,6 +30,7 @@ GitHub Pages の公開物（typedoc と `demo/`）は CI が `docs/` を作り�
 - [parseChord.md](guide/parseChord.md) — `parseChord` / `parseChords` の使い方
 - [strata-compose.md](guide/strata-compose.md) — Strata に界隈曲を作らせる手順
 - [external-soundfont.md](guide/external-soundfont.md) — 外部のサウンドフォント（.sf2）をファイルか URL で読んで鳴らす
+- [hum2midi.md](guide/hum2midi.md) — hum2midi（メトロノームに合わせた鼻歌を MML / MIDI に）の使い方と仕組み
 
 手元の歌声エンジン（試作）。**入れるときはまず local-engines-setup.md から。** 各エンジンのページは細かい話。
 
@@ -47,4 +48,5 @@ GitHub Pages の公開物（typedoc と `demo/`）は CI が `docs/` を作り�
 - [transcription-eval.md](research/transcription-eval.md) — 自動採譜（耳コピ）の評価実験（2026-09-30）
 - [singing-engines.md](research/singing-engines.md) — 歌声エンジンの調べ物（VOICEVOX・AI-MGRoid、2026-10-31）
 - [neutrino-terms.md](research/neutrino-terms.md) — NEUTRINO の規約の解釈と、dtm から呼ぶときにやること・やらないこと（2026-10-31）
+- [hum2midi-survey.md](research/hum2midi-survey.md) — 鼻歌の MIDI 化の調べ物（hanauta-melody の中身、採譜モデルの比較の下ごしらえ、2026-12-07）
 - [voice-model-training.md](research/voice-model-training.md) — 歌声のモデル（歌い手）を自分で作る方法（DiffSinger・ENUNU・Sinsy など。どれも未試行、2026-11-01）
