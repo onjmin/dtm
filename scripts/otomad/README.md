@@ -28,7 +28,7 @@ scripts/otomad/
     hijikata/   既存曲のカバー（picotune の MIDI をサウンドフォントで鳴らす。ネイティブフェイス × 変態糞土方）
     kary/ cpr/ eahon/
   analysis/   参考の曲・動画の測定（切り替え・明るさ・音量・拍・文字起こし）
-  tools/      聴き返しの棚・動画を見返す棚（video_shelf）・録音の時刻合わせ・書き出し補助・3D モデルの描き出し（model_view）
+  tools/      聴き返しの棚・動画を見返す棚（video_shelf）・録音の時刻合わせ・書き出し補助・3D モデルの描き出し（model_view）・Suno の歌への字幕合わせ（suno_subs）
 ```
 
 どのスクリプトも冒頭で `lib/paths.py` を読み込む。これで lib・songs の各フォルダ・analysis・tools が `sys.path` に入るので、フォルダをまたいだ import がそのまま通る。
@@ -87,6 +87,22 @@ python -I scripts/otomad/tools/bb_fetch.py key sm28427080 現場監督_ドッス
 - `*_video.py` からは PIL で連番を読み、`alpha_composite` で貼る。
 - **クラウドから取れるのは「日本国内のみ」でない動画だけ**（`--check` で見る。2026-11-01 の時点で、現場監督・ガバ穴ダディーの BB素材の半分ほどが国内のみだった）。YouTube はクラウドからは取れなかった。取れないものは手元の PC で同じコマンドを流し、素材のフォルダごと渡す。
 - 素材は他の方の作品なので、git に入れず公開しない。
+
+## Suno の歌に字幕を合わせる（tools/suno_subs/）
+
+一枚絵に、歌詞を行ごとに切り替える字幕を載せた動画を作る。行の出入りは歌声への強制アラインメントで取る。考え方とはまりどころは `OTOMAD_DOCS/techniques/uwasa-kaeuta.md` の「字幕の時刻合わせ」。
+
+```bash
+python -m demucs --two-stems vocals -n htdemucs -o sep orig.wav
+python -I scripts/otomad/tools/suno_subs/asr_window.py sep/htdemucs/orig/vocals.wav 0 270 4 > win.txt
+python -I scripts/otomad/tools/suno_subs/force_align.py sep/htdemucs/orig/vocals.wav align-kana.txt plan.json fa.json
+python -I scripts/otomad/tools/suno_subs/subs_video.py thumb.jpg song.mp3 subs.txt fa.json out.mp4
+```
+
+- 用意するもの: かなの歌詞 `align-kana.txt`、画面に出す表記の `subs.txt`（同じ順・同じ行数）、曲ごとの `plan.json`。
+- `plan.json` は `win.txt` を読んで書く。塊ごとの区間と行番号、2 回歌う行は 2 回並べる、声が続いて歌い出しが遅れる行は `fix_start` で耳の時刻に固定。書式は `force_align.py` の頭。
+- mp3 を差し替えたら書き起こしからやり直す。Suno は版ごとにイントロ・間奏・繰り返しが変わる。
+- 作例は手元の `scratch/kiriko-uwasa/`（`build.py` が 3 つの歌詞を、`plan.json` が区間を持つ）。
 
 ## 作った動画を見返す（tools/video_shelf.py）
 
