@@ -82,8 +82,8 @@ GAME・ROSVOT・Basic Pitch・SOME の例は [hum2midi.example.json](../../scrip
 |---|---|---|---|
 | **GAME**（openvpi、MIT。SOME の後継） | `tmp/hum2midi/GAME` に clone、その中の `.venv` に torch と `requirements.txt`、Releases の重み（`model.pt`・`config.yaml`・`lang_map.json`）を `ckpt/` へ | csv（小数の高さ） | 重みは GitHub の Releases にしか無く取れなかった。同じ構成の**乱数の重み**で `infer.py extract … --output-formats csv --pitch-format number` → 中継サーバー → ページまで通ることを確認（精度は未確認） |
 | **ROSVOT**（ACL 2024、MIT） | `tmp/hum2midi/ROSVOT` に clone、README の Google Drive の `checkpoints.zip` を直下に展開、`tmp/hum2midi/rosvot-venv` に torch と `librosa tqdm matplotlib pyyaml pretty_midi pyworld` | MIDI（整数の高さ） | 本物の重みで動作。本家は GPU 決め打ちなので dtm の [`hum2midi_rosvot.py`](../../scripts/misc/hum2midi_rosvot.py) から呼ぶ（GPU が無ければ CPU、1 本 7 秒ほど）。本家の試験環境は torch 2.1・CUDA 11.8。こちらでは CPU 版の torch 2.15 で動いた（GPU では未確認。RTX 50 系では上と同じ理由で torch 2.1 の CUDA 11.8 版は使えないとみられるので、新しい `cu128` の torch で動くかを手元で確かめる） |
-| **Basic Pitch**（Spotify） | 別環境に `pip install basic-pitch "setuptools<81"`（TensorFlow と NumPy 1 を引き込むので torch の環境と分ける） | MIDI（ピッチベンド付き） | 動作 |
-| **SOME**（openvpi、GAME の前身） | `tmp/hum2midi/SOME` に clone、Releases の重みを `ckpt/` へ | MIDI（整数の高さ） | 引数は `infer.py` のソースで確認。重みは取れず未実行 |
+| **Basic Pitch**（Spotify） | 別環境に `pip install basic-pitch "setuptools<81" "numpy<2"`（TensorFlow 2.14 は NumPy 2 で読めない。torch の環境と分ける） | MIDI（ピッチベンド付き） | 動作 |
+| **SOME**（openvpi、GAME の前身） | `tmp/hum2midi/SOME` に clone、Releases の重み（v0.0.1 の `0918_…_fixmel.zip`）を `ckpt/model.ckpt` と `config.yaml` へ。`requirements.txt` の fairseq・gradio は推論に要らないので除き、`"librosa<0.10" "numpy<1.24"` で入れる | MIDI（整数の高さ） | 引数は `infer.py` のソースで確認。クラウドでは重みが取れず未実行、手元の Windows で動作（下の「確かめたこと」） |
 
 **声の高さで音符を整える**（ページの設定、既定オン）: 音符を出すモデルの結果を、ブラウザで測った声の高さ（YIN）で直してから格子に乗せる。
 
@@ -163,4 +163,6 @@ MML の音価の綴りは `MMLCore.getMMLFromNotes` に任せているので、D
   微分音（同じ日）: BPM 70〜150 の各4本で、ビブラート ±20・±35 セントなら 12・24・31平均律とも全音一致（各 36/36）。
   ±50 セントでは 12平均律 34/36（以前の中央値の方式は 28/36）、24平均律 9/36、31平均律 13/36 で、細かい音律では大きなビブラートは見分けられない。
   31平均律の MIDI をピッチベンドごと読み戻して同じ高さ、ページで 31平均律の音声ファイルから `#edo=31` の MML が出て DAW に読み込まれることを確かめた。
-  **GPU（CUDA）と Windows・WSL での起動、実際の声での精度は確かめていない。**
+  2026-12-08 に Windows・RTX 4060 Ti（torch 2.11 の cu128）で6エンジンとも中継サーバーから動いた（GAME は large）。合成の8音の鼻歌で GAME・ROSVOT・SOME は全音一致、Basic Pitch は倍音の高い音を足す。
+  音符を出すモデルは呼ぶたびに重みを読むので1回 15〜40 秒かかる。
+  **WSL での起動、実際の声での精度は確かめていない。**
