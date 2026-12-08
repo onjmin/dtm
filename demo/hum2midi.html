@@ -202,6 +202,19 @@
             image-rendering: pixelated;
         }
 
+        #wave {
+            height: 90px;
+            margin-top: 8px;
+        }
+
+        #level.clip {
+            color: var(--red);
+        }
+
+        #level.quiet {
+            color: var(--yellow);
+        }
+
         textarea {
             width: 100%;
             min-height: 90px;
@@ -310,6 +323,8 @@
                 <div class="beats" id="beatsView"></div>
                 <span id="barView" class="hint"></span>
             </div>
+            <canvas id="wave" class="hidden" width="1800" height="180"></canvas>
+            <p id="level" class="hint"></p>
             <p id="status"></p>
             <details>
                 <summary class="hint">録音済みのファイルから作る</summary>
@@ -468,6 +483,72 @@
 
         let rec = null;
 
+        // 録音中のマイクの波形（右端が今。最近 WAVE_SEC 秒）と音量。入力が来ているかを歌う前に見られるように
+        const WAVE_SEC = 6;
+        const waveView = (() => {
+            const cv = $('wave');
+            const g = cv.getContext('2d');
+            let cols = [];
+            let colLen = 1;
+            let acc = null;
+            let peak = 0;
+            let raf = 0;
+            const draw = () => {
+                raf = 0;
+                const { width: w, height: h } = cv;
+                g.fillStyle = '#05080f';
+                g.fillRect(0, 0, w, h);
+                g.fillStyle = '#1d2b53';
+                g.fillRect(0, h / 2, w, 1);
+                const x0 = w - cols.length;
+                for (let i = 0; i < cols.length; i++) {
+                    const [lo, hi] = cols[i];
+                    g.fillStyle = hi >= 0.99 || lo <= -0.99 ? '#ff004d' : '#00e436';
+                    const y1 = (0.5 - hi / 2) * h;
+                    const y2 = (0.5 - lo / 2) * h;
+                    g.fillRect(x0 + i, y1, 1, Math.max(1, y2 - y1));
+                }
+                const db = peak > 0 ? 20 * Math.log10(peak) : -Infinity;
+                const el = $('level');
+                el.classList.toggle('clip', peak >= 0.99);
+                el.classList.toggle('quiet', peak < 0.01);
+                el.textContent = peak >= 0.99
+                    ? '入力: 音割れ（マイクの音量を下げてください）'
+                    : peak < 0.01
+                        ? `入力: ほぼ無音（${Number.isFinite(db) ? db.toFixed(0) : '−∞'} dB）。マイクの選択・音量・権限を確かめてください`
+                        : `入力: 最大 ${db.toFixed(0)} dB`;
+            };
+            return {
+                start(sampleRate) {
+                    cols = [];
+                    colLen = Math.max(1, Math.round((sampleRate * WAVE_SEC) / cv.width));
+                    acc = null;
+                    peak = 0;
+                    cv.classList.remove('hidden');
+                    draw();
+                },
+                push(buf) {
+                    let p = 0;
+                    for (let i = 0; i < buf.length; i++) {
+                        const v = buf[i];
+                        if (!acc) acc = [v, v, 0];
+                        if (v < acc[0]) acc[0] = v;
+                        if (v > acc[1]) acc[1] = v;
+                        if (++acc[2] >= colLen) {
+                            cols.push([acc[0], acc[1]]);
+                            acc = null;
+                        }
+                        const a = Math.abs(v);
+                        if (a > p) p = a;
+                    }
+                    if (cols.length > cv.width) cols.splice(0, cols.length - cv.width);
+                    // 音量は直近の山をゆっくり下ろす（一瞬の山を読めるように）
+                    peak = Math.max(p, peak * 0.85);
+                    if (!raf) raf = requestAnimationFrame(draw);
+                },
+            };
+        })();
+
         /**
          * クリックを鳴らしながら録る。totalBeats が null なら stopCapture() まで。
          * 終わると { samples, sampleRate, clickAt(拍 → 録音の秒) } で resolve する。
@@ -490,9 +571,12 @@
             met.connect(ctx.destination);
             const chunks = [];
             let firstPlayback = null;
+            waveView.start(ctx.sampleRate);
             proc.onaudioprocess = (e) => {
                 if (firstPlayback === null) firstPlayback = e.playbackTime;
-                chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+                const buf = new Float32Array(e.inputBuffer.getChannelData(0));
+                chunks.push(buf);
+                waveView.push(buf);
             };
             src.connect(proc);
             proc.connect(mute).connect(ctx.destination);
