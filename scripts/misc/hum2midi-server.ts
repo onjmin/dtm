@@ -23,7 +23,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import {
 	existsSync,
-	mkdirSync,
+	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
@@ -107,10 +107,6 @@ if (configPath) {
 		externals.push({ ...e, cmd, name: e.name || e.id, cwd });
 	}
 }
-
-const work = join(tmpdir(), "dtm-hum2midi");
-mkdirSync(work, { recursive: true });
-let seq = 0;
 
 const runExternal = async (e: ExternalEngine, wav: string, dir: string) => {
 	const output = join(dir, "out.mid");
@@ -291,6 +287,9 @@ const queued = <T>(job: () => Promise<T>): Promise<T> => {
 	queue = p;
 	return p;
 };
+/** 受け付けた（本文の読み込み中・順番待ち・解析中の）呼び出しの数。WAV を 64MB まで抱えるので数を絞る。 */
+let accepted = 0;
+const MAX_ACCEPTED = 4;
 
 const transcribe = async (
 	engine: string,
@@ -298,8 +297,9 @@ const transcribe = async (
 	fmin: number,
 	fmax: number,
 ): Promise<unknown> => {
-	const dir = join(work, `${process.pid}-${++seq}`);
-	mkdirSync(dir, { recursive: true });
+	// 作業フォルダは呼び出しごとに乱数の名前で新しく作る（mkdtemp は自分だけ読み書きできる 0700）。
+	// 決まった名前だと、共有の /tmp（Linux・WSL）で他の利用者が先に作ったフォルダや symlink に書かされる
+	const dir = mkdtempSync(join(tmpdir(), "dtm-hum2midi-"));
 	const input = join(dir, "input.wav");
 	try {
 		writeFileSync(input, wav);
@@ -365,21 +365,31 @@ startLoopbackServer({
 			const { engines } = await listEngines();
 			if (!engines.some((e) => e.id === engine))
 				return send(404, "そのエンジンはありません");
-			const wav = await readBody(MAX_WAV);
-			if (wav.length < 44 || wav.toString("ascii", 0, 4) !== "RIFF")
-				return send(400, "WAV を送ってください");
-			const fmin = num(url.searchParams.get("fmin"), 65, 30, 2000);
-			const fmax = num(url.searchParams.get("fmax"), 1000, 60, 3000);
-			const t = Date.now();
-			try {
-				const out = await queued(() => transcribe(engine, wav, fmin, fmax));
-				console.log(
-					`${new Date().toLocaleTimeString()} ${engine} ${((Date.now() - t) / 1000).toFixed(1)}s`,
+			if (accepted >= MAX_ACCEPTED)
+				return send(
+					429,
+					"解析が混んでいます。少し待ってからやり直してください",
 				);
-				return send(200, JSON.stringify(out), "application/json");
-			} catch (err) {
-				console.error(err);
-				return send(500, `解析できませんでした: ${(err as Error).message}`);
+			accepted++;
+			try {
+				const wav = await readBody(MAX_WAV);
+				if (wav.length < 44 || wav.toString("ascii", 0, 4) !== "RIFF")
+					return send(400, "WAV を送ってください");
+				const fmin = num(url.searchParams.get("fmin"), 65, 30, 2000);
+				const fmax = num(url.searchParams.get("fmax"), 1000, 60, 3000);
+				const t = Date.now();
+				try {
+					const out = await queued(() => transcribe(engine, wav, fmin, fmax));
+					console.log(
+						`${new Date().toLocaleTimeString()} ${engine} ${((Date.now() - t) / 1000).toFixed(1)}s`,
+					);
+					return send(200, JSON.stringify(out), "application/json");
+				} catch (err) {
+					console.error(err);
+					return send(500, `解析できませんでした: ${(err as Error).message}`);
+				}
+			} finally {
+				accepted--;
 			}
 		}
 		send(404, "not found");

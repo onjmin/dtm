@@ -3,9 +3,10 @@
 		{
 			"id": "game",
 			"name": "GAME",
-			"note": "リポジトリ直下に hum2midi.local.json として写して使う（使わないものは消す）。openvpi/GAME を tmp/hum2midi/GAME に clone し、その中に .venv を作って torch と requirements.txt を入れ、Releases の重み（model.pt・config.yaml・lang_map.json の入ったフォルダ）を ckpt/ に置く。csv（小数の高さ）を {outdir}/input.csv に書く",
+			"note": "リポジトリ直下に hum2midi.local.json として写して使う（使わないものは消す）。openvpi/GAME を tmp/hum2midi/GAME に clone し、その中に .venv を作って torch と requirements.txt を入れ、Releases の重み（model.pt・config.yaml・lang_map.json の入ったフォルダ）を ckpt/ に置く。csv（小数の高さ）を {outdir}/input.csv に書く。重みは hum2midi_safe_run.py 経由で weights_only=True で読む",
 			"cmd": [
 				".venv/Scripts/python.exe",
+				"../../../scripts/misc/hum2midi_safe_run.py",
 				"infer.py",
 				"extract",
 				"{input}",
@@ -23,7 +24,7 @@
 		{
 			"id": "rosvot",
 			"name": "ROSVOT",
-			"note": "RickyL-2000/ROSVOT を tmp/hum2midi/ROSVOT に clone し、README の Google Drive の checkpoints.zip をその直下に展開。tmp/hum2midi/rosvot-venv に torch と librosa tqdm matplotlib pyyaml pretty_midi pyworld を入れる。dtm の hum2midi_rosvot.py が呼ぶ（GPU が無ければ CPU）。{outdir}/midi/output.mid を書く",
+			"note": "RickyL-2000/ROSVOT を tmp/hum2midi/ROSVOT に clone し、README の Google Drive の checkpoints.zip をその直下に展開。tmp/hum2midi/rosvot-venv に torch と librosa tqdm matplotlib pyyaml pretty_midi pyworld を入れる。dtm の hum2midi_rosvot.py が呼ぶ（GPU が無ければ CPU、重みは weights_only=True で読む）。{outdir}/midi/output.mid を書く",
 			"cmd": [
 				"tmp/hum2midi/rosvot-venv/Scripts/python.exe",
 				"scripts/misc/hum2midi_rosvot.py",
@@ -47,9 +48,10 @@
 		{
 			"id": "some",
 			"name": "SOME",
-			"note": "GAME の前身。openvpi/SOME を tmp/hum2midi/SOME に clone し、.venv に torch と requirements.txt、Releases の重みを ckpt/ に置く（ファイル名は版に合わせて直す）。MIDI の高さは整数に丸まる",
+			"note": "GAME の前身。openvpi/SOME を tmp/hum2midi/SOME に clone し、.venv に torch と requirements.txt、Releases の重みを ckpt/ に置く（ファイル名は版に合わせて直す）。MIDI の高さは整数に丸まる。重みは hum2midi_safe_run.py 経由で weights_only=True で読む",
 			"cmd": [
 				".venv/Scripts/python.exe",
+				"../../../scripts/misc/hum2midi_safe_run.py",
 				"infer.py",
 				"--model",
 				"ckpt/model.ckpt",

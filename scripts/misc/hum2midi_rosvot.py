@@ -32,6 +32,17 @@ def main() -> None:
 
     import torch
 
+    # 重みは Google Drive の zip から取ったもの。torch.load は既定で pickle を実行でき（torch 2.6 より前の既定、
+    # ROSVOT の本家の試験環境は torch 2.1）、細工した重みで任意のコードが動く。torch の版や
+    # TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD に関わらず、テンソルと基本の型だけを読む weights_only=True に固定する
+    _load = torch.load
+
+    def safe_load(*args, **kwargs):
+        kwargs["weights_only"] = True
+        return _load(*args, **kwargs)
+
+    torch.load = safe_load
+
     use_cuda = a.device == "cuda" or (a.device == "auto" and torch.cuda.is_available())
 
     import inference.rosvot as R

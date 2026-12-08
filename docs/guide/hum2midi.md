@@ -112,6 +112,15 @@ POST /transcribe?engine=<id>[&fmin=&fmax=]   本文 WAV（64MB まで）
 - NEUTRINO などと同じ共通部品（`scripts/misc/local-engine-server.ts` の `startLoopbackServer`）: 127.0.0.1 でだけ待ち受け、
   Host が手元のこのポートでない呼び出し（DNS リバインディング）と、手元以外の Origin（`Origin: null` は `--allow-file-origin` のときだけ）を断る。
 - ブラウザから渡せるのはエンジンの id（一覧と完全一致）・音域の数字・WAV だけ。外部コマンドは設定ファイルの配列をシェルを通さずに動かす。解析は1件ずつ。
+- 作業フォルダは呼び出しごとに乱数の名前で作る（`mkdtemp`、自分だけが読み書きできる）。決まった名前だと、共有の `/tmp`（Linux・WSL）で他の利用者が先に置いたフォルダや symlink に書かされる。
+- 同時に受け付けるのは 4 件まで（WAV を 64MB まで抱えるので）。それを超えると 429。
+- **外から取った重みは `torch.load(…, weights_only=True)` で読む**: GAME・SOME は [`hum2midi_safe_run.py`](../../scripts/misc/hum2midi_safe_run.py) 経由、ROSVOT は `hum2midi_rosvot.py` の中で固定する。
+  `weights_only=False` の `torch.load` は重みのファイルの pickle を実行するので、細工した重みで任意のコードが動く。torch 2.6 から既定は `True` だが、
+  ROSVOT の本家の試験環境の torch 2.1 では `False`、環境変数 `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD` でも `False` になる。
+  2026-12-08 に、`os.system` を仕込んだ重みを作り、直接読むとコードが動き、この入口経由では `UnpicklingError` で止まることを ROSVOT と GAME で確かめた（本物の重みはどちらもこのまま読める）。
+- 守れないもの（使う人が信頼して入れるもの）: 外部コマンドの設定ファイル（書いたコマンドがそのまま動く）と、clone したモデルのコード。`weights_only` が守るのは重みのファイルだけ。
+- 手元の Origin（`localhost`・`127.0.0.1` のどのポートでも）を通すのは NEUTRINO などと同じ決まり。同じ PC の別のアプリが手元で開いたページからも呼べる。
+  失敗したときの応答には外部コマンドのログの末尾（パスを含みうる）が入る。
 - 音高のモデルは `scripts/misc/hum2midi_worker.py` を常駐させ、起動時に1回だけ読む（2回目からの解析が速い）。ワーカーが落ちたら次の呼び出しで起動し直す。
 
 ## ライブラリとして
