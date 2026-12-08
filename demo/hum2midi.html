@@ -283,6 +283,7 @@
                 <label class="check"><input id="autoLatency" type="checkbox" checked />遅れを自動で見積もる</label>
                 <label class="check"><input id="smooth" type="checkbox" checked />しゃくりをまとめる</label>
                 <label class="check"><input id="join" type="checkbox" checked />同じ高さの切れ目をつなぐ（音符を出すモデル）</label>
+                <label class="check"><input id="refine" type="checkbox" checked />声の高さで音符を整える（音符を出すモデル）</label>
             </div>
             <div class="row" style="margin-top:8px">
                 <button id="calibBtn">遅れを測る</button>
@@ -299,7 +300,7 @@
                 <button id="serverBtn">手元のサーバーを探す</button>
             </div>
             <p id="serverStatus" class="hint"></p>
-            <p class="hint">GPU のモデル（FCPE・CREPE・Basic Pitch など）は、同じ PC で <code>hum2midi-server</code> を動かし、このページを手元（localhost）で開いたときに選べます。手順は docs/guide/hum2midi.md。</p>
+            <p class="hint">GPU のモデル（音の高さを出す FCPE・CREPE、音符を出す GAME・ROSVOT・Basic Pitch・SOME）は、同じ PC で <code>hum2midi-server</code> を動かし、このページを手元（localhost）で開いたときに選べます。手順は docs/guide/hum2midi.md。</p>
         </section>
 
         <section>
@@ -324,7 +325,7 @@
         <section id="resultSec" class="hidden">
             <h2>4. 結果</h2>
             <canvas id="roll" width="1800" height="520"></canvas>
-            <p class="hint">点＝声の高さ（音高のエンジン）、細い枠＝モデルが出した音符（音符のエンジン）、帯＝採譜した音符、縦線＝拍（太線は小節）。</p>
+            <p class="hint">点＝声の高さ（音高のエンジン。音符のエンジンで「声の高さで整える」ときはブラウザの YIN）、細い枠＝モデルが出した音符（整えた後）、帯＝採譜した音符、縦線＝拍（太線は小節）。</p>
             <div class="row" style="margin:8px 0">
                 <button id="playMml">▶ 採譜を再生</button>
                 <button id="playRec">▶ 録音を再生</button>
@@ -358,7 +359,7 @@
             : './index.mjs');
         const {
             createDtmStudio, detectPitch, segmentHum, estimateLatency, estimateLatencyFromOnsets, detectOnsets,
-            quantizeHumNotes, humToMML, humToMidi, encodeWavPCM16,
+            quantizeHumNotes, humToMML, humToMidi, encodeWavPCM16, refineRawNotes,
             estimateTuningOffset, TUNING_CHOICES, tuningLabel,
         } = DTM;
 
@@ -709,6 +710,20 @@
                 return;
             }
             if (seq !== analyzeSeq) return; // 新しい解析が始まった
+            // 音符を出すモデルは、ブラウザで測った声の高さで頭（息継ぎを飛ばす）・終わり（余韻を切る）・
+            // 微分音のときは高さも整える。言い直しの立ち上がりも声から取る
+            let onsets;
+            if (result.kind === 'notes' && $('refine').checked) {
+                const voice = (await getResult('browser', $('range').value)).frames;
+                if (seq !== analyzeSeq) return;
+                result = {
+                    kind: 'notes',
+                    notes: refineRawNotes(result.notes, voice, { pitch: edoValue() !== 12 }),
+                    model: result.notes,
+                    frames: voice,
+                };
+                onsets = detectOnsets(voice);
+            }
             const manual = take.fromFile ? 0 : num('latency') / 1000;
             const base = take.startTime + manual;
             const auto = $('autoLatency').checked;
@@ -718,7 +733,9 @@
             if ($('autoCents').checked) {
                 const pitches = result.kind === 'frames'
                     ? result.frames.filter((f) => f.midi !== null).map((f) => f.midi)
-                    : result.notes.map((n) => n.midi);
+                    : result.frames
+                        ? result.frames.filter((f) => f.midi !== null).map((f) => f.midi)
+                        : result.notes.map((n) => n.midi);
                 cents = estimateTuningOffset(pitches, edo);
                 $('cents').value = String(Math.round(cents));
                 centsNote = `・基準のずれ ${cents > 0 ? '+' : ''}${Math.round(cents)} セント（自動）`;
@@ -735,7 +752,7 @@
                 notes = segmentHum(result.frames, { ...common, startTime: base + est, smooth: $('smooth').checked });
             } else {
                 est = auto ? estimateLatencyFromOnsets(result.notes.map((n) => n.start), take.bpm, base) : 0;
-                notes = quantizeHumNotes(result.notes, { ...common, startTime: base + est, joinGap: $('join').checked ? 0.03 : 0 });
+                notes = quantizeHumNotes(result.notes, { ...common, startTime: base + est, joinGap: $('join').checked ? 0.03 : 0, onsets });
             }
             usedLatency = manual + est;
             mml = humToMML(notes, { bpm: take.bpm, beatsPerBar: take.beatsPerBar, edo });
@@ -750,7 +767,7 @@
             loadIntoEditor();
         };
 
-        for (const id of ['engine', 'grid', 'range', 'transpose', 'edo', 'cents', 'autoCents', 'latency', 'autoLatency', 'smooth', 'join'])
+        for (const id of ['engine', 'grid', 'range', 'transpose', 'edo', 'cents', 'autoCents', 'latency', 'autoLatency', 'smooth', 'join', 'refine'])
             $(id).addEventListener('change', analyze);
 
         // ── 表示 ──
@@ -768,7 +785,7 @@
             const t1 = startTime + totalBars * stepsPerBar * secPerStep;
             // 声の点・モデルの音符も、音符と同じく移調と基準のずれを引いた高さで描く
             const tr = num('transpose') - num('cents') / 100;
-            const frames = result.kind === 'frames' ? result.frames : [];
+            const frames = result.frames ?? [];
             const rawNotes = result.kind === 'notes' ? result.notes : [];
             const all = [
                 ...frames.filter((f) => f.midi !== null && f.time >= t0 && f.time <= t1).map((f) => f.midi + tr),

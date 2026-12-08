@@ -31,7 +31,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import { midiFileToRawNotes } from "../../src/io/midi-notes";
+import {
+	midiFileToRawNotes,
+	noteTableToRawNotes,
+} from "../../src/io/midi-notes";
 import {
 	cliArgs,
 	runProcess,
@@ -68,6 +71,11 @@ type ExternalEngine = {
 	cwd?: string;
 	/** WSL の中で動かす（パスを /mnt/c/... へ直して `wsl -e` で呼ぶ） */
 	wsl?: boolean;
+	/**
+	 * 結果のファイル（作業フォルダ {outdir} からの相対パス）。省略時は {output} か、作業フォルダの下（サブフォルダも）の
+	 * .csv・.txt（「頭 終わり 高さ」の表。GAME の書式、小数の高さが残る）・.mid の順で最初に見つかったもの
+	 */
+	result?: string;
 };
 
 const externals: ExternalEngine[] = [];
@@ -120,14 +128,38 @@ const runExternal = async (e: ExternalEngine, wav: string, dir: string) => {
 			...argv,
 		]);
 	else await runProcess(argv[0], argv.slice(1), { cwd: e.cwd });
-	// {output} に書かないツール（Basic Pitch など）は作業フォルダの最初の .mid を読む
-	const mid = existsSync(output)
-		? output
-		: readdirSync(dir)
-				.filter((f) => /\.midi?$/i.test(f))
-				.map((f) => join(dir, f))[0];
-	if (!mid) throw new Error(`${e.id} が MIDI を書き出しませんでした`);
-	return midiFileToRawNotes(new Uint8Array(readFileSync(mid)));
+	const file = e.result
+		? join(dir, e.result)
+		: existsSync(output)
+			? output
+			: findResult(dir);
+	if (!file || !existsSync(file))
+		throw new Error(`${e.id} が結果（.mid・.csv・.txt）を書き出しませんでした`);
+	return /\.midi?$/i.test(file)
+		? midiFileToRawNotes(new Uint8Array(readFileSync(file)))
+		: noteTableToRawNotes(readFileSync(file, "utf8"));
+};
+
+/**
+ * {output} に書かないツールの結果を作業フォルダの下から探す（Basic Pitch は <名前>_basic_pitch.mid、
+ * ROSVOT は midi/output.mid、GAME は <名前>.csv）。小数の高さが残る表（.csv・.txt）を MIDI より先に使う。
+ */
+const findResult = (dir: string): string | undefined => {
+	const files: string[] = [];
+	const walk = (d: string, depth: number) => {
+		for (const ent of readdirSync(d, { withFileTypes: true })) {
+			const p = join(d, ent.name);
+			if (ent.isDirectory()) {
+				if (depth < 3) walk(p, depth + 1);
+			} else files.push(p);
+		}
+	};
+	walk(dir, 0);
+	for (const re of [/\.csv$/i, /\.txt$/i, /\.midi?$/i]) {
+		const hit = files.filter((f) => re.test(f)).sort()[0];
+		if (hit) return hit;
+	}
+	return undefined;
 };
 
 // ── 常駐ワーカー（音高を出すモデル）──

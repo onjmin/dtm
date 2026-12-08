@@ -161,3 +161,71 @@ export const midiFileToRawNotes = (bytes: Uint8Array): RawHumNote[] => {
 	}
 	return notes.sort((a, b) => a.start - b.start);
 };
+
+const NOTE_LETTER: Record<string, number> = {
+	c: 0,
+	d: 2,
+	e: 4,
+	f: 5,
+	g: 7,
+	a: 9,
+	b: 11,
+};
+
+/**
+ * 高さの表記を小数の MIDI ノート番号にする。数（`60.27`）か、音名（`C4`・`C#4+27`・`Eb3-12`。
+ * 末尾の ±数はセント、オクターブは C4 = 60）。読めなければ null。
+ */
+export const parsePitchText = (text: string): number | null => {
+	const t = text.trim();
+	if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
+	const m = /^([A-Ga-g])([#♯b♭]*)(-?\d+)([+-]\d+(?:\.\d+)?)?$/.exec(t);
+	if (!m) return null;
+	let pc = NOTE_LETTER[m[1].toLowerCase()];
+	for (const c of m[2]) pc += c === "#" || c === "♯" ? 1 : -1;
+	return (Number(m[3]) + 1) * 12 + pc + (m[4] ? Number(m[4]) / 100 : 0);
+};
+
+/**
+ * 「頭・終わり（秒）・高さ」の表（GAME の `--output-formats csv`・`txt` の書式）を秒の音符にする。
+ * csv は見出し `onset,offset,pitch`（列の順は見出しに従う）、txt は見出し無しのタブ区切り「頭 終わり 高さ」。
+ * 高さは数でも音名（`C4+10` など）でもよい。MIDI と違って小数の高さがそのまま残るので、微分音の採譜に向く。
+ */
+export const noteTableToRawNotes = (text: string): RawHumNote[] => {
+	const lines = text
+		.replace(/^﻿/, "")
+		.split(/\r?\n/)
+		.map((l) => l.trim())
+		.filter((l) => l.length > 0);
+	if (lines.length === 0) return [];
+	const split = (l: string) => l.split(/[,\t]|\s+/).map((c) => c.trim());
+	let cols = { start: 0, end: 1, pitch: 2 };
+	const head = split(lines[0]).map((c) => c.toLowerCase());
+	const hasHead = head.some(
+		(c) => /^[a-z_]+$/.test(c) && parsePitchText(c) === null,
+	);
+	if (hasHead) {
+		const find = (names: string[]) => head.findIndex((c) => names.includes(c));
+		cols = {
+			// GAME（onset,offset,pitch）と Basic Pitch の --save-note-events（start_time_s,end_time_s,pitch_midi,…）
+			start: find(["onset", "start", "begin", "start_time_s", "start_time"]),
+			end: find(["offset", "end", "end_time_s", "end_time"]),
+			pitch: find(["pitch", "note", "midi", "pitch_midi"]),
+		};
+		if (cols.start < 0 || cols.end < 0 || cols.pitch < 0)
+			throw new Error(`表の見出しが読めません: ${lines[0]}`);
+	}
+	const notes: RawHumNote[] = [];
+	for (const l of lines.slice(hasHead ? 1 : 0)) {
+		const c = split(l);
+		const start = Number(c[cols.start]);
+		const end = Number(c[cols.end]);
+		const midi = parsePitchText(c[cols.pitch] ?? "");
+		// 休符（rest）や壊れた行は飛ばす
+		if (!Number.isFinite(start) || !Number.isFinite(end) || midi === null)
+			continue;
+		if (end <= start) continue;
+		notes.push({ start, end, midi });
+	}
+	return notes.sort((a, b) => a.start - b.start);
+};

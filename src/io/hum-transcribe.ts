@@ -39,7 +39,12 @@ import {
 import { exportMIDI } from "./midi-io";
 import type { RawHumNote } from "./midi-notes";
 
-export { midiFileToRawNotes, type RawHumNote } from "./midi-notes";
+export {
+	midiFileToRawNotes,
+	noteTableToRawNotes,
+	parsePitchText,
+	type RawHumNote,
+} from "./midi-notes";
 
 /** 1拍のステップ数（dtm 共通）。 */
 const STEPS_PER_BEAT = 48;
@@ -564,6 +569,73 @@ export const estimateLatency = (
 ): number =>
 	estimateLatencyFromOnsets(detectOnsets(frames), bpm, startTime, range);
 
+/** 音符の頭と立ち上がりを同じとみなす幅（秒）。 */
+const ONSET_NEAR = 0.08;
+
+export type RefineRawNotesOptions = {
+	/**
+	 * 音の高さも声の高さ（フレーム）で測り直す。音符を出すモデルの多くは整数の高さしか出さないので、
+	 * 微分音で採譜するときに使う。測り直した高さがモデルの高さから 0.75 半音より離れたら（声の高さの
+	 * 取り違えとみなして）モデルの高さを残す。既定 false
+	 */
+	pitch?: boolean;
+};
+
+/**
+ * モデルが出した音符（秒）を、声の高さのフレーム（{@link detectPitch} など）で整える。
+ *
+ * - 頭: 音符の頭から ±80ms 以内に声の立ち上がり（{@link detectOnsets}）があればそこへ、無ければ頭が声の無いところ
+ *   （息継ぎ）にあるときだけ最初に声が出たフレームまで下げる。
+ *   ROSVOT のように音符を隙間なく並べるモデルは、息継ぎを次の音の頭に含めるので、そのままだと
+ *   頭が早く出て遅れの見積もりと格子への丸めがずれる。
+ * - 終わり: 最後に声があったフレームの後で切る（余韻・残響まで音符に含めるモデルがある）。
+ * - 高さ: options.pitch のとき（{@link RefineRawNotesOptions.pitch}）。
+ *
+ * 音符の中に声のフレームが無ければ、その音符は触らない。
+ */
+export const refineRawNotes = (
+	raw: RawHumNote[],
+	frames: PitchFrame[],
+	options: RefineRawNotesOptions = {},
+): RawHumNote[] => {
+	if (frames.length === 0) return raw.map((n) => ({ ...n }));
+	const onsets = detectOnsets(frames);
+	const t0 = frames[0].time;
+	const hop = frames.length > 1 ? frames[1].time - t0 : 0.01;
+	return raw.map((n) => {
+		const i0 = Math.max(0, Math.ceil((n.start - t0) / hop));
+		const i1 = Math.min(frames.length, Math.ceil((n.end - t0) / hop));
+		let first = -1;
+		let last = -1;
+		const pitches: number[] = [];
+		for (let i = i0; i < i1; i++) {
+			const m = frames[i].midi;
+			if (m === null) continue;
+			if (first < 0) first = i;
+			last = i;
+			pitches.push(m);
+		}
+		if (first < 0) return { ...n };
+		// 頭: 近くに声の立ち上がりがあればそこ。無ければ、頭が声の無いところにあるときだけ最初に声が出た所へ
+		let near: number | null = null;
+		for (const t of onsets)
+			if (
+				Math.abs(t - n.start) <= ONSET_NEAR &&
+				t < n.end &&
+				(near === null || Math.abs(t - n.start) < Math.abs(near - n.start))
+			)
+				near = t;
+		const start = near ?? Math.max(n.start, frames[first].time);
+		const end = Math.max(start, Math.min(n.end, frames[last].time + hop));
+		let midi = n.midi;
+		if (options.pitch) {
+			const c = noteCenter(pitches);
+			if (Math.abs(c - n.midi) <= 0.75) midi = c;
+		}
+		return { start, end, midi };
+	});
+};
+
 export type QuantizeNotesOptions = HumTuningOptions & {
 	bpm: number;
 	/** 1小節目の頭が録音の何秒目か（遅れの補正込み）。 */
@@ -580,6 +652,11 @@ export type QuantizeNotesOptions = HumTuningOptions & {
 	 * （言い直しは息継ぎの隙間が空くので残る）。
 	 */
 	joinGap?: number;
+	/**
+	 * 声の立ち上がりの時刻（{@link detectOnsets}）。渡すと、音符の頭から ±ONSET_NEAR 秒以内に立ち上がりがあるとき
+	 * （同じ高さの言い直し）は joinGap でつながない。隙間なく音符を並べるモデル（ROSVOT など）の言い直しを残す。
+	 */
+	onsets?: number[];
 };
 
 /**
@@ -611,7 +688,8 @@ export const quantizeHumNotes = (
 			joinGap > 0 &&
 			snapped(last.midi) === snapped(n.midi) &&
 			n.start - last.end <= joinGap &&
-			n.start >= last.start
+			n.start >= last.start &&
+			!options.onsets?.some((t) => Math.abs(t - n.start) <= ONSET_NEAR)
 		) {
 			last.end = Math.max(last.end, n.end);
 			continue;

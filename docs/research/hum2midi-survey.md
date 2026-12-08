@@ -36,12 +36,24 @@ SOME・GAME・ROSVOT・VocalParse は GPU と重みが無く、実際の変換�
 - 音高のモデルは **FCPE（torchfcpe）と CREPE（torchcrepe）**。どちらも PyPI にあり重みが同梱なので、入れるだけで動く。
   メトロノーム前提だと区切りは格子が決めるので、要るのは「正確な音高と声の有無」で、音高のモデルが一番効く。
 - 音符を出すモデル（Basic Pitch・SOME・GAME・ROSVOT）は「MIDI を書き出すコマンド」として設定で足す形にした。
-  SOME・GAME・ROSVOT は GitHub にしか無く、このクラウド環境からは取れなかった（github.com は onjmin/dtm 以外が 403）ので、専用の口は作らず未確認の例だけ置く。
+  SOME・GAME・ROSVOT は GitHub にしか無く、このクラウド環境からは取れなかった（github.com は onjmin/dtm 以外が 403）ので、専用の口は作らず未確認の例だけ置いた（後に git clone は通ると分かった。下の「GAME・ROSVOT・SOME を入れた」）。
 - Basic Pitch は TensorFlow と NumPy 1 を引き込み、torch の環境と同居できない。`resampy` が `pkg_resources` を読むので `setuptools<81` も要る。
 - 採らなかった案: RMVPE（重みは HF にあるがモデルの定義が RVC の中にしか無い）、ブラウザで ONNX を動かす（GPU の PC があるなら中継サーバーの方が単純）。
+
+## GAME・ROSVOT・SOME を入れた（2026-12-08）
+
+- このクラウド環境は github.com の HTTP（Releases・API・codeload）が 403 だが、`git clone` は通った。Hugging Face と Google Drive は通る。
+- **ROSVOT**: コードは clone、重み（ROSVOT・RWBD・RMVPE、M4Singer だけで学習）は Google Drive から取れ、CPU（torch 2.15）で動いた。
+  本家は `cuda:0` 決め打ちなので `scripts/misc/hum2midi_rosvot.py` で CPU に向け直す。音符を隙間なく並べ、息継ぎを次の音の頭に、余韻を最後の音に含め、高さは整数。
+  合成の鼻歌の音の高さと同じ高さの言い直しはほぼ正しく、時刻だけがずれる → 「声の高さで音符を整える」（`refineRawNotes`）を足した。
+  単語の区切り（`word_durs`）を渡す口があり、拍の格子を渡せる可能性があるが未試行。
+- **GAME**: 重みは GitHub の Releases にしか無く（HF にも ModelScope にも見当たらず）取れなかった。MIDI の書き出しは高さを整数に丸める（`round(note.pitch)`）が、
+  csv・txt は小数の高さが残るので、表を読む口（`noteTableToRawNotes`）を足した。同じ構成の乱数の重みで、コマンドから csv、中継サーバー、ページまで通ることだけ確かめた。
+  既知の区切りに合わせて高さを出す機能（`align`、DiffSinger の書式）で拍の格子を渡せる可能性があるが未試行。
+- **SOME**: 推論の引数は `infer.py --model --wav --midi --tempo`。MIDI の高さは整数に丸まる。重みは Releases にしか無く未実行。
 
 ## 次にやること（未着手）
 
 - 実際の声の録音（正解付き）を集めて、YIN・FCPE・CREPE・Basic Pitch を測る。HumTrans を使うなら上の時刻ずれを先に解く。
 - 手元の PC（RTX 5060 Ti）で CUDA と Windows・WSL の起動を確かめる。
-- SOME・GAME・ROSVOT の推論スクリプトの引数を確かめて、設定の例を確かなものにする。
+- 手元の PC で GAME の本物の重みを動かし、YIN・FCPE・ROSVOT と比べる。GAME・ROSVOT に拍の格子を区切りとして渡す方式を試す。

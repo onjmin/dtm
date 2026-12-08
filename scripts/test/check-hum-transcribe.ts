@@ -26,8 +26,12 @@ const {
 	estimateLatencyFromOnsets,
 	humToMidi,
 	humToMML,
+	detectOnsets,
 	midiFileToRawNotes,
+	noteTableToRawNotes,
+	parsePitchText,
 	quantizeHumNotes,
+	refineRawNotes,
 	segmentHum,
 	snapHumPitch,
 	stepSemitones,
@@ -396,6 +400,143 @@ console.log("微分音");
 			snapHumPitch(60, { edo: 24, centsOffset: -25 }).pitchUnits,
 		],
 		[72, 60, midiToUnits(60.5)],
+	);
+}
+
+console.log("音符を出すモデルの結果");
+{
+	// GAME の csv・txt（小数の高さ・音名）
+	check(
+		"高さの表記",
+		[
+			parsePitchText("60.27"),
+			parsePitchText("C4+27"),
+			parsePitchText("A#3-12"),
+			parsePitchText("Eb3"),
+			parsePitchText("C-1"),
+			parsePitchText("rest"),
+		].map((x) => (x === null ? null : +x.toFixed(2))),
+		[60.27, 60.27, 57.88, 51, 0, null],
+	);
+	const csv =
+		"onset,offset,pitch\n0.100,0.400,60.270\n0.400,0.700,D4-50\n0.700,0.800,rest\n";
+	check(
+		"GAME の csv",
+		noteTableToRawNotes(csv).map((n) => [n.start, n.end, +n.midi.toFixed(2)]),
+		[
+			[0.1, 0.4, 60.27],
+			[0.4, 0.7, 61.5],
+		],
+	);
+	check(
+		"GAME の txt（見出し無しのタブ区切り）",
+		noteTableToRawNotes("0.100\t0.400\t60.270\n0.400\t0.700\t62\n").map(
+			(n) => n.midi,
+		),
+		[60.27, 62],
+	);
+	check(
+		"Basic Pitch の note events の csv",
+		noteTableToRawNotes(
+			"start_time_s,end_time_s,pitch_midi,velocity,pitch_bend\n0.5,0.9,64,80,0\n",
+		).map((n) => [n.start, n.end, n.midi]),
+		[[0.5, 0.9, 64]],
+	);
+	check(
+		"列の順は見出しに従う",
+		noteTableToRawNotes("pitch,onset,offset\n64,1,2\n").map((n) => [
+			n.start,
+			n.end,
+			n.midi,
+		]),
+		[[1, 2, 64]],
+	);
+
+	// ROSVOT のような出力: 音符を隙間なく並べ、息継ぎを次の音の頭に含め、最後の音は余韻まで長く、高さは整数
+	const bpm = 100;
+	const lead = 2.4;
+	const latency = 0.03;
+	const secPerStep = 60 / bpm / 48;
+	const audio = synth(REF, bpm, lead, latency);
+	const frames = detectPitch(audio, SR);
+	const at = (step: number) => lead + latency + step * secPerStep;
+	const modelNotes = REF.map(([st, d, m], i) => ({
+		// 前の音の息継ぎ（50ms）から始まる
+		start: at(st) - (i === 0 ? 0 : 0.05),
+		end: i + 1 < REF.length ? at(REF[i + 1][0]) - 0.05 : at(st + d) + 0.1,
+		midi: m,
+	}));
+	const q = (raw: typeof modelNotes, onsets?: number[]) => {
+		const est = estimateLatencyFromOnsets(
+			raw.map((n) => n.start),
+			bpm,
+			lead,
+		);
+		return toRef(quantizeHumNotes(raw, { bpm, startTime: lead + est, onsets }));
+	};
+	const refined = refineRawNotes(modelNotes, frames);
+	check(
+		"声の立ち上がりで頭を合わせる（±25ms）",
+		refined.every((n, i) => Math.abs(n.start - at(REF[i][0])) <= 0.025),
+		true,
+	);
+	check(
+		"余韻は声の終わりで切る",
+		refined[refined.length - 1].end <
+			modelNotes[modelNotes.length - 1].end - 0.05,
+		true,
+	);
+	check("整えると格子に正しく乗る", q(refined, detectOnsets(frames)), REF);
+	check(
+		"言い直し（同じ高さで隙間なし）を立ち上がりで残す",
+		q(refined, detectOnsets(frames)).filter((r) => r[2] === 67).length,
+		3,
+	);
+
+	// 微分音: 整数しか出さないモデルでも、声で測り直せば 31平均律の段に乗る
+	const s31 = 12 / 31;
+	const R31: Ref[] = [
+		[0, 48, 60],
+		[48, 48, 60 + 2 * s31],
+		[96, 48, 60 + 5 * s31],
+		[144, 48, 60 + 7 * s31],
+	];
+	const f31 = detectPitch(synth(R31, bpm, lead, 0), SR);
+	const m31 = R31.map(([st, d, m]) => ({
+		start: lead + st * secPerStep,
+		end: lead + (st + d) * secPerStep - 0.05,
+		midi: Math.round(m),
+	}));
+	const toR = (ns: HumNote[]): Ref[] =>
+		ns.map((n) => [n.startStep, n.durationSteps, +n.midi.toFixed(3)]);
+	check(
+		"整数の高さを声で測り直して 31平均律に",
+		toR(
+			quantizeHumNotes(refineRawNotes(m31, f31, { pitch: true }), {
+				bpm,
+				startTime: lead,
+				edo: 31,
+			}),
+		),
+		R31.map(([a, b, m]): Ref => [a, b, +m.toFixed(3)]),
+	);
+	check(
+		"測り直さなければ整数のまま",
+		quantizeHumNotes(refineRawNotes(m31, f31), {
+			bpm,
+			startTime: lead,
+			edo: 31,
+		}).map((n) => Math.round(n.midi * 1000) / 1000),
+		m31.map(
+			(n) => +(60 + Math.round(((n.midi - 60) * 31) / 12) * s31).toFixed(3),
+		),
+	);
+	check(
+		"モデルと 0.75 半音より離れた声の高さは使わない",
+		refineRawNotes([{ start: lead, end: lead + 0.5, midi: 72 }], f31, {
+			pitch: true,
+		})[0].midi,
+		72,
 	);
 }
 

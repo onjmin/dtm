@@ -1,9 +1,43 @@
 {
 	"engines": [
 		{
+			"id": "game",
+			"name": "GAME",
+			"note": "リポジトリ直下に hum2midi.local.json として写して使う（使わないものは消す）。openvpi/GAME を tmp/hum2midi/GAME に clone し、その中に .venv を作って torch と requirements.txt を入れ、Releases の重み（model.pt・config.yaml・lang_map.json の入ったフォルダ）を ckpt/ に置く。csv（小数の高さ）を {outdir}/input.csv に書く",
+			"cmd": [
+				".venv/Scripts/python.exe",
+				"infer.py",
+				"extract",
+				"{input}",
+				"-m",
+				"ckpt/model.pt",
+				"--output-dir",
+				"{outdir}",
+				"--output-formats",
+				"csv",
+				"--pitch-format",
+				"number"
+			],
+			"cwd": "tmp/hum2midi/GAME"
+		},
+		{
+			"id": "rosvot",
+			"name": "ROSVOT",
+			"note": "RickyL-2000/ROSVOT を tmp/hum2midi/ROSVOT に clone し、README の Google Drive の checkpoints.zip をその直下に展開。tmp/hum2midi/rosvot-venv に torch と librosa tqdm matplotlib pyyaml pretty_midi pyworld を入れる。dtm の hum2midi_rosvot.py が呼ぶ（GPU が無ければ CPU）。{outdir}/midi/output.mid を書く",
+			"cmd": [
+				"tmp/hum2midi/rosvot-venv/Scripts/python.exe",
+				"scripts/misc/hum2midi_rosvot.py",
+				"--rosvot",
+				"tmp/hum2midi/ROSVOT",
+				"{input}",
+				"{outdir}"
+			],
+			"cwd": "."
+		},
+		{
 			"id": "basic_pitch",
 			"name": "Basic Pitch",
-			"note": "リポジトリ直下に hum2midi.local.json として写して使う。pip install basic-pitch \"setuptools<81\" した別の環境。{outdir} に <名前>_basic_pitch.mid を書く",
+			"note": "pip install basic-pitch \"setuptools<81\" した別の環境（TensorFlow と NumPy 1 を引き込むので torch の環境と分ける）。{outdir} に input_basic_pitch.mid を書く",
 			"cmd": [
 				"tmp/hum2midi/bp-venv/Scripts/basic-pitch.exe",
 				"{outdir}",
@@ -13,7 +47,7 @@
 		{
 			"id": "some",
 			"name": "SOME",
-			"note": "未確認の例。openvpi/SOME を tmp/hum2midi/SOME に置き、重みを ckpt/ に入れる。手元の版の infer.py の引数に合わせて直す",
+			"note": "GAME の前身。openvpi/SOME を tmp/hum2midi/SOME に clone し、.venv に torch と requirements.txt、Releases の重みを ckpt/ に置く（ファイル名は版に合わせて直す）。MIDI の高さは整数に丸まる",
 			"cmd": [
 				".venv/Scripts/python.exe",
 				"infer.py",
