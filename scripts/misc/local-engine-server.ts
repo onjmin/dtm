@@ -239,9 +239,9 @@ export const startLocalEngineServer = (o: LocalEngineServerOptions): void => {
 				const model = url.searchParams.get("model") ?? "";
 				if (!o.listSingers().some((s) => s.dir === model))
 					return send(404, "その歌い手は入っていません");
-				const xml = (await readBody()).toString("utf8");
 				const t = Date.now();
 				try {
+					const xml = (await readBody()).toString("utf8");
 					const wav = await singQueued(xml, model);
 					console.log(
 						`${new Date().toLocaleTimeString()} ${model} ${((Date.now() - t) / 1000).toFixed(1)}s`,

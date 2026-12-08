@@ -12,9 +12,22 @@
  *    {@link MMLCore} にそのまま任せるので、DAW の書き出しと同じ書式になる。
  *
  * MIDI は {@link exportMIDI} に {@link HumNote} から作った Note を渡せば書ける（{@link humToMidi}）。
+ *
+ * **微分音**: `edo` に dtm の音律（24・31 平均律、`"bp"` など。`#edo=` と同じ値）を渡すと、
+ * その音律の最寄りの段へ丸め、MML に `#edo=` を書く。同じ音かどうかは「段の半分」で見る。
+ * MIDI は dtm の書き出しと同じくピッチベンドで微分音を表す。
  */
 
-import { midiToUnits } from "../audio/tuning";
+import {
+	DEFAULT_EDO,
+	type Edo,
+	midiToUnits,
+	snapToTuning,
+	tuningOf,
+	UNITS_PER_SEMITONE,
+	type Units,
+	unitsToMidi,
+} from "../audio/tuning";
 import { MMLCore } from "../mml/mml-core";
 import type { Note } from "../types";
 import {
@@ -75,6 +88,37 @@ const median = (xs: number[]): number => {
 	const s = [...xs].sort((a, b) => a - b);
 	const m = s.length >> 1;
 	return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+/**
+ * 音の高さの代表値: 上下 20% を落とした平均。しゃくりの名残りには中央値と同じく強く、
+ * ビブラートは（周期を跨ぐほど長い音なら）真ん中に寄る。中央値だと揺れの端に引っ張られる。
+ */
+const centerOf = (xs: number[]): number => {
+	if (xs.length < 5) return median(xs);
+	const s = [...xs].sort((a, b) => a - b);
+	const k = Math.floor(s.length * 0.2);
+	const mid = s.slice(k, s.length - k);
+	return mid.reduce((a, b) => a + b, 0) / mid.length;
+};
+
+/**
+ * 時間順の高さの列の代表値。頭の、代表値から SCOOP_TRIM（半音）より離れた続き（しゃくり・ずり上げの
+ * 名残り）を落としてから {@link centerOf} を取る。速い曲の短い音ではしゃくりが音の大きな割合を占める。
+ */
+const SCOOP_TRIM = 0.25;
+const noteCenter = (xs: number[]): number => {
+	if (xs.length === 0) return Number.NaN;
+	// 残りの中央値から離れた頭を落とし、中央値を測り直す（落とすものが無くなるまで）
+	let k = 0;
+	for (;;) {
+		const ref = median(xs.slice(k));
+		let j = k;
+		while (j < xs.length - 1 && Math.abs(xs[j] - ref) > SCOOP_TRIM) j++;
+		if (j === k) break;
+		k = j;
+	}
+	return centerOf(xs.slice(k));
 };
 
 /**
@@ -176,11 +220,62 @@ export type HumNote = {
 	/** 曲頭（1小節目の頭）からのステップ（1拍 = 48）。 */
 	startStep: number;
 	durationSteps: number;
-	/** MIDI ノート番号（整数）。 */
+	/** 高さ（units）。音律の段に丸めた厳密な値。省略時は midi から作る。 */
+	pitchUnits?: Units;
+	/** MIDI ノート番号。12平均律なら整数、微分音なら小数（pitchUnits と同じ高さ）。 */
 	midi: number;
 };
 
-export type SegmentOptions = {
+/** 高さの丸め方（{@link segmentHum}・{@link quantizeHumNotes} 共通）。 */
+export type HumTuningOptions = {
+	/** 音律（`#edo=` と同じ。12・16・17・19・22・24・31…・`"bp"`）。既定 12 */
+	edo?: Edo;
+	/** 移調（半音。小数可）。丸める前に足す。既定 0 */
+	transpose?: number;
+	/**
+	 * 歌い手の基準の高さのずれ（セント）。正なら「高めに歌っている」ので、その分を引いてから丸める。
+	 * {@link estimateTuningOffset} で見積もれる。既定 0
+	 */
+	centsOffset?: number;
+};
+
+/** 小数の MIDI ノート番号を音律の段へ丸める。 */
+export const snapHumPitch = (
+	midi: number,
+	options: HumTuningOptions = {},
+): { pitchUnits: Units; midi: number } => {
+	const m = midi + (options.transpose ?? 0) - (options.centsOffset ?? 0) / 100;
+	const pitchUnits = snapToTuning(midiToUnits(m), options.edo ?? DEFAULT_EDO);
+	return { pitchUnits, midi: unitsToMidi(pitchUnits) };
+};
+
+/** その音律の1段が何半音か（12平均律は 1、31平均律は約 0.387）。 */
+export const stepSemitones = (edo: Edo = DEFAULT_EDO): number =>
+	tuningOf(edo).stepUnits / UNITS_PER_SEMITONE;
+
+/**
+ * 歌い手の基準の高さのずれ（セント）を見積もる。声の高さが音律の段からどちらへずれているかの
+ * 円周上の平均（段の幅で一周）。段の半分より大きいずれは見分けられない。
+ * 微分音を狙って歌った曲では、狙った段そのものとずれの区別がつかないので、主に12平均律向け。
+ */
+export const estimateTuningOffset = (
+	pitches: number[],
+	edo: Edo = DEFAULT_EDO,
+): number => {
+	const step = stepSemitones(edo);
+	let c = 0;
+	let s = 0;
+	for (const p of pitches) {
+		const ph = (2 * Math.PI * p) / step;
+		c += Math.cos(ph);
+		s += Math.sin(ph);
+	}
+	if (pitches.length === 0 || Math.hypot(c, s) < 1e-9) return 0;
+	const off = (Math.atan2(s, c) / (2 * Math.PI)) * step * 100;
+	return Math.round(off * 10) / 10;
+};
+
+export type SegmentOptions = HumTuningOptions & {
 	bpm: number;
 	/** 1小節目の頭が録音の何秒目か（カウントインの後。遅延補正込み）。 */
 	startTime: number;
@@ -192,14 +287,20 @@ export type SegmentOptions = {
 	smooth?: boolean;
 	/** 同じ高さの言い直しとみなす音量の立ち上がりの比。既定 1.8 */
 	onsetRatio?: number;
-	/** 移調（半音）。既定 0 */
-	transpose?: number;
 };
 
 /** マスを格子点のどれだけ手前（マスに対する比）から測るか。 */
 const EARLY = 0.2;
 /** 高さを測り始める位置（マスの頭からの比）。格子点の 0.2 マス後ろ。 */
 const STABLE_FROM = 0.4;
+/**
+ * 立ち上がりの無いまま高さが変わったとみなす最小の幅（半音）。ビブラートの揺れがマスの中央値に
+ * 残る分より大きくする。12平均律では段の半分（0.5）の方が広いので効かない。
+ * 31平均律などでは、息継ぎ無しに1段だけ動く音はつながって1音になる（言い直せば分かれる）。
+ */
+const VIBRATO_SEMITONES = 0.4;
+/** 1マスだけ前の音から外れた音をビブラートとみなす幅（半音）。 */
+const VIBRATO_MERGE = 0.75;
 /** マスの中でこれだけ（半音）動いていたら滑りとみなす。 */
 const GLIDE_SEMITONES = 0.6;
 
@@ -225,7 +326,12 @@ export const segmentHum = (
 	const beatsPerBar = options.beatsPerBar ?? 4;
 	const smooth = options.smooth ?? true;
 	const onsetRatio = options.onsetRatio ?? 1.8;
-	const transpose = options.transpose ?? 0;
+	// 同じ音とみなす幅: 音律の1段の半分（12平均律なら半音の半分）。ただし細かい音律でも
+	// ビブラートの揺れ（マスの中央値で残る分）で音が割れないよう、VIBRATO_SEMITONES より狭くはしない
+	const sameWithin = Math.max(
+		stepSemitones(options.edo) / 2,
+		VIBRATO_SEMITONES,
+	);
 	const stepsPerBar = STEPS_PER_BEAT * beatsPerBar;
 	// 格子は「4/4 の1小節を grid 分割」を音価として扱う（3/4 でも 16 なら16分音符）
 	const cellSteps = DEFAULT_STEPS_PER_BAR / grid;
@@ -264,7 +370,9 @@ export const segmentHum = (
 			if (i >= iStable) voiced.push(m);
 		}
 		const pitch =
-			n > 0 && nVoiced / n >= 0.5 && voiced.length > 0 ? median(voiced) : null;
+			n > 0 && nVoiced / n >= 0.5 && voiced.length > 0
+				? noteCenter(voiced)
+				: null;
 		// 立ち上がり: 格子点のまわりの谷（-0.4〜+0.1 マス）の最小音量に対して、
 		// その後（-0.1〜+0.5 マス）の最大音量が onsetRatio 倍以上か。
 		// 言い直しの息継ぎは格子点の直前〜直後に来るので、谷はそこを挟んで探す。
@@ -313,18 +421,51 @@ export const segmentHum = (
 		}
 		if (
 			cur &&
-			Math.abs(cell.pitch - cur.pitch) < 0.5 &&
+			Math.abs(cell.pitch - cur.pitch) < sameWithin &&
 			!cell.onset &&
 			// 1音は1小節（付点全音符は綴れるが、拍頭から歌い直しの区別がつかない）まで
 			(cur.len + 1) * cellSteps <= stepsPerBar
 		) {
 			cur.len++;
 			cur.voiced.push(...cell.voiced);
-			cur.pitch = median(cur.voiced);
+			cur.pitch = noteCenter(cur.voiced);
 			continue;
 		}
 		cur = { start: c, len: 1, voiced: [...cell.voiced], pitch: cell.pitch };
 		runs.push(cur);
+	}
+
+	// 細かい音律（段が半音より狭い）では、立ち上がりの無い1マスだけの小さな上下（VIBRATO_MERGE 未満）は
+	// ビブラートの山・谷がマスに残ったものとして前の音へ戻す。12平均律では sameWithin（0.5）で既に
+	// つながっているので、この幅で別れた音は無い（E→F→E の半音の往復は残る）。
+	for (let i = 1; i < runs.length; i++) {
+		const r = runs[i];
+		const prev = runs[i - 1];
+		if (
+			r.len === 1 &&
+			!cells[r.start].onset &&
+			prev.start + prev.len === r.start &&
+			Math.abs(r.pitch - prev.pitch) < VIBRATO_MERGE &&
+			(prev.len + 1) * cellSteps <= stepsPerBar
+		) {
+			prev.len++;
+			runs.splice(i, 1);
+			// 揺れの後に同じ高さへ戻っていれば、そこも同じ音
+			const next = runs[i];
+			if (
+				next &&
+				next.start === prev.start + prev.len &&
+				!cells[next.start].onset &&
+				Math.abs(next.pitch - prev.pitch) < sameWithin &&
+				(prev.len + next.len) * cellSteps <= stepsPerBar
+			) {
+				prev.len += next.len;
+				prev.voiced.push(...next.voiced);
+				prev.pitch = noteCenter(prev.voiced);
+				runs.splice(i, 1);
+			}
+			i--;
+		}
 	}
 
 	// 1マスだけの音が「マスが 100ms 未満」か「マスが 200ms 未満で、中で高さが滑っている」なら、しゃくりが
@@ -341,7 +482,7 @@ export const segmentHum = (
 				next.start === r.start + 1 &&
 				next.len >= (cellSec < 0.1 ? 2 : 1) &&
 				!cells[next.start].onset &&
-				Math.abs(Math.round(next.pitch) - Math.round(r.pitch)) <= 2
+				Math.abs(next.pitch - r.pitch) <= 2.25
 			) {
 				next.start = r.start;
 				next.len++;
@@ -354,7 +495,7 @@ export const segmentHum = (
 	return runs.map((r) => ({
 		startStep: r.start * cellSteps,
 		durationSteps: r.len * cellSteps,
-		midi: Math.round(r.pitch) + transpose,
+		...snapHumPitch(r.pitch, options),
 	}));
 };
 
@@ -423,7 +564,7 @@ export const estimateLatency = (
 ): number =>
 	estimateLatencyFromOnsets(detectOnsets(frames), bpm, startTime, range);
 
-export type QuantizeNotesOptions = {
+export type QuantizeNotesOptions = HumTuningOptions & {
 	bpm: number;
 	/** 1小節目の頭が録音の何秒目か（遅れの補正込み）。 */
 	startTime: number;
@@ -431,8 +572,6 @@ export type QuantizeNotesOptions = {
 	grid?: number;
 	/** 1小節の拍数。既定 4 */
 	beatsPerBar?: number;
-	/** 移調（半音）。既定 0 */
-	transpose?: number;
 	/** これ（マスに対する比）より短い音は捨てる。既定 0.35 */
 	minLength?: number;
 	/**
@@ -456,7 +595,6 @@ export const quantizeHumNotes = (
 ): HumNote[] => {
 	const grid = options.grid ?? 16;
 	const beatsPerBar = options.beatsPerBar ?? 4;
-	const transpose = options.transpose ?? 0;
 	const minLength = options.minLength ?? 0.35;
 	const stepsPerBar = STEPS_PER_BEAT * beatsPerBar;
 	const cellSteps = DEFAULT_STEPS_PER_BAR / grid;
@@ -464,13 +602,14 @@ export const quantizeHumNotes = (
 	const maxCells = Math.max(1, Math.floor(stepsPerBar / cellSteps));
 
 	const joinGap = options.joinGap ?? 0.03;
+	const snapped = (m: number) => snapHumPitch(m, options).pitchUnits;
 	const joined: RawHumNote[] = [];
 	for (const n of [...raw].sort((a, b) => a.start - b.start)) {
 		const last = joined[joined.length - 1];
 		if (
 			last &&
 			joinGap > 0 &&
-			Math.round(last.midi) === Math.round(n.midi) &&
+			snapped(last.midi) === snapped(n.midi) &&
 			n.start - last.end <= joinGap &&
 			n.start >= last.start
 		) {
@@ -480,7 +619,7 @@ export const quantizeHumNotes = (
 		joined.push({ ...n });
 	}
 
-	type Q = { start: number; len: number; midi: number; dur: number };
+	type Q = { start: number; len: number; raw: number; dur: number };
 	const byStart = new Map<number, Q>();
 	for (const n of joined) {
 		const dur = n.end - n.start;
@@ -489,7 +628,7 @@ export const quantizeHumNotes = (
 		const b = Math.round((n.end - options.startTime) / cellSec);
 		if (a < 0) continue;
 		const len = Math.min(maxCells, Math.max(1, b - a));
-		const q: Q = { start: a, len, midi: Math.round(n.midi) + transpose, dur };
+		const q: Q = { start: a, len, raw: n.midi, dur };
 		const prev = byStart.get(a);
 		if (!prev || prev.dur < dur) byStart.set(a, q);
 	}
@@ -499,7 +638,7 @@ export const quantizeHumNotes = (
 	return qs.map((q) => ({
 		startStep: q.start * cellSteps,
 		durationSteps: q.len * cellSteps,
-		midi: q.midi,
+		...snapHumPitch(q.raw, options),
 	}));
 };
 
@@ -508,7 +647,7 @@ const toNotes = (notes: HumNote[]): Note[] =>
 		id: i,
 		startStep: n.startStep,
 		durationSteps: n.durationSteps,
-		pitchUnits: midiToUnits(n.midi),
+		pitchUnits: n.pitchUnits ?? midiToUnits(n.midi),
 	}));
 
 export type HumToMMLOptions = {
@@ -519,6 +658,8 @@ export type HumToMMLOptions = {
 	volume?: number;
 	/** 曲全体の楽器プリセット（`#inst=`）。省略時は書かない */
 	inst?: string;
+	/** 音律（`#edo=`）。12 以外なら宣言を書き、その音律の綴りで書く。既定 12 */
+	edo?: Edo;
 };
 
 /**
@@ -529,7 +670,9 @@ export const humToMML = (
 	options: HumToMMLOptions,
 ): string => {
 	const beatsPerBar = options.beatsPerBar ?? 4;
+	const edo = options.edo ?? DEFAULT_EDO;
 	const config = {
+		edo,
 		stepsPerBar: STEPS_PER_BEAT * beatsPerBar,
 		keyCount: KEY_COUNT,
 		pitchRangeStart: PITCH_RANGE_START,
@@ -547,6 +690,7 @@ export const humToMML = (
 		.trim();
 	const meta: string[] = [];
 	if (options.inst) meta.push(`#inst=${options.inst}`);
+	if (edo !== DEFAULT_EDO) meta.push(`#edo=${edo}`);
 	return [meta.join(" "), `@0 ${body}`, MML_END_MARKER]
 		.filter((s) => s.length > 0)
 		.join(";\n");

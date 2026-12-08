@@ -13,6 +13,8 @@ export type RawHumNote = {
 
 /**
  * 標準 MIDI ファイル（.mid）から音符を秒で取り出す（テンポの変化を反映、ドラムの ch10 は除く）。
+ * ピッチベンド（感度は RPN 0,0、既定 ±2 半音）を読み、音の高さは鳴っている間のベンドの平均を足した小数にする
+ * （微分音の MIDI・Basic Pitch のベンド付きの出力も読める）。
  * 音符を出すモデル（Basic Pitch・SOME・GAME・ROSVOT など）の出力を {@link quantizeHumNotes} へ渡す用。
  */
 export const midiFileToRawNotes = (bytes: Uint8Array): RawHumNote[] => {
@@ -27,7 +29,7 @@ export const midiFileToRawNotes = (bytes: Uint8Array): RawHumNote[] => {
 
 	type Ev = {
 		tick: number;
-		kind: "on" | "off" | "tempo";
+		kind: "on" | "off" | "tempo" | "cc" | "bend";
 		key: number;
 		ch: number;
 		v: number;
@@ -87,18 +89,41 @@ export const midiFileToRawNotes = (bytes: Uint8Array): RawHumNote[] => {
 				});
 			} else if (type === 0xc0 || type === 0xd0) {
 				p += 1;
+			} else if (type === 0xe0) {
+				const v = (bytes[p] | (bytes[p + 1] << 7)) - 8192;
+				p += 2;
+				events.push({ tick, kind: "bend", key: 0, ch, v });
+			} else if (type === 0xb0) {
+				events.push({ tick, kind: "cc", key: bytes[p], ch, v: bytes[p + 1] });
+				p += 2;
 			} else {
 				p += 2;
 			}
 		}
 	}
-	// 同じ tick ではテンポ → 消音 → 発音の順に処理する
-	const order = { tempo: 0, off: 1, on: 2 };
+	// 同じ tick ではテンポ → 設定（CC・ベンド）→ 消音 → 発音の順に処理する
+	const order = { tempo: 0, cc: 1, bend: 2, off: 3, on: 4 };
 	events.sort((a, b) => a.tick - b.tick || order[a.kind] - order[b.kind]);
 	let usPerQuarter = 500000;
 	let lastTick = 0;
 	let sec = 0;
-	const open = new Map<string, number>();
+	// チャンネルごとのピッチベンド（半音）と、その感度（RPN 0,0。既定 ±2 半音）
+	const bend = new Array(16).fill(0);
+	const range = new Array(16).fill(2);
+	const rpn = Array.from({ length: 16 }, () => [127, 127]);
+	/** 鳴っている音。高さはベンドを時間で重みづけた平均（ビブラートを均す） */
+	type Open = {
+		start: number;
+		key: number;
+		ch: number;
+		lastT: number;
+		acc: number;
+	};
+	const open = new Map<string, Open>();
+	const settle = (o: Open) => {
+		o.acc += bend[o.ch] * (sec - o.lastT);
+		o.lastT = sec;
+	};
 	const notes: RawHumNote[] = [];
 	for (const e of events) {
 		sec += ((e.tick - lastTick) * usPerQuarter) / 1e6 / division;
@@ -108,13 +133,31 @@ export const midiFileToRawNotes = (bytes: Uint8Array): RawHumNote[] => {
 			continue;
 		}
 		if (e.ch === 9) continue;
+		if (e.kind === "cc") {
+			if (e.key === 101) rpn[e.ch][0] = e.v;
+			else if (e.key === 100) rpn[e.ch][1] = e.v;
+			else if (e.key === 6 && rpn[e.ch][0] === 0 && rpn[e.ch][1] === 0)
+				range[e.ch] = e.v;
+			else if (e.key === 38 && rpn[e.ch][0] === 0 && rpn[e.ch][1] === 0)
+				range[e.ch] = Math.floor(range[e.ch]) + e.v / 100;
+			continue;
+		}
+		if (e.kind === "bend") {
+			for (const o of open.values()) if (o.ch === e.ch) settle(o);
+			bend[e.ch] = (e.v / 8192) * range[e.ch];
+			continue;
+		}
 		const k = `${e.ch}:${e.key}`;
-		const started = open.get(k);
-		if (started !== undefined) {
-			if (sec > started) notes.push({ start: started, end: sec, midi: e.key });
+		const o = open.get(k);
+		if (o) {
+			settle(o);
+			const dur = sec - o.start;
+			if (dur > 0)
+				notes.push({ start: o.start, end: sec, midi: o.key + o.acc / dur });
 			open.delete(k);
 		}
-		if (e.kind === "on") open.set(k, sec);
+		if (e.kind === "on")
+			open.set(k, { start: sec, key: e.key, ch: e.ch, lastT: sec, acc: 0 });
 	}
 	return notes.sort((a, b) => a.start - b.start);
 };

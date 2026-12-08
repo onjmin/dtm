@@ -275,6 +275,9 @@
                     </select>
                 </label>
                 <label>移調（半音）<input id="transpose" type="number" min="-24" max="24" value="0" /></label>
+                <label>音律<select id="edo"></select></label>
+                <label>基準のずれ（セント）<input id="cents" type="number" min="-50" max="50" step="1" value="0" /></label>
+                <label class="check"><input id="autoCents" type="checkbox" />基準のずれを自動で見積もる</label>
                 <label>メトロノームの音量<input id="metVol" type="range" min="0" max="100" value="60" /></label>
                 <label>遅れの補正（ミリ秒）<input id="latency" type="number" min="-500" max="1000" step="5" value="0" /></label>
                 <label class="check"><input id="autoLatency" type="checkbox" checked />遅れを自動で見積もる</label>
@@ -285,6 +288,7 @@
                 <button id="calibBtn">遅れを測る</button>
                 <span class="hint">クリックが8回鳴ります。5回目から8回目に合わせて「タッ」と声を出すか手を叩くと、遅れを測って上の欄に入れます（このブラウザに覚えます）。</span>
             </div>
+            <p class="hint">音律を 12平均律以外にすると微分音で採譜し、MML に <code>#edo=</code> を書きます（MIDI はピッチベンドで書き出します）。段が細かいほど、ビブラートは控えめに、音の頭をはっきり歌うと正確になります。「基準のずれ」は全体に高め（＋）・低め（−）に歌ったときの補正で、自動の見積もりは主に12平均律向けです（微分音を狙った音と、ずれの区別がつかないため）。</p>
             <p class="hint">設定を変えると、録り直さずに解析し直します（テンポ・拍子・カウントインは録音時の値を使います）。</p>
         </section>
 
@@ -355,6 +359,7 @@
         const {
             createDtmStudio, detectPitch, segmentHum, estimateLatency, estimateLatencyFromOnsets, detectOnsets,
             quantizeHumNotes, humToMML, humToMidi, encodeWavPCM16,
+            estimateTuningOffset, TUNING_CHOICES, tuningLabel,
         } = DTM;
 
         const SERVER = 'http://127.0.0.1:50025';
@@ -362,6 +367,9 @@
 
         const $ = (id) => document.getElementById(id);
         const num = (id) => Number($(id).value);
+        $('edo').innerHTML = TUNING_CHOICES
+            .map((t) => `<option value="${t}">${tuningLabel(t)}${t === 12 ? '（通常）' : ''}</option>`).join('');
+        const edoValue = () => ($('edo').value === 'bp' ? 'bp' : Number($('edo').value));
         const status = (msg, err = false) => {
             $('status').textContent = msg;
             $('status').classList.toggle('err', err);
@@ -704,8 +712,22 @@
             const manual = take.fromFile ? 0 : num('latency') / 1000;
             const base = take.startTime + manual;
             const auto = $('autoLatency').checked;
+            const edo = edoValue();
+            let cents = num('cents');
+            let centsNote = '';
+            if ($('autoCents').checked) {
+                const pitches = result.kind === 'frames'
+                    ? result.frames.filter((f) => f.midi !== null).map((f) => f.midi)
+                    : result.notes.map((n) => n.midi);
+                cents = estimateTuningOffset(pitches, edo);
+                $('cents').value = String(Math.round(cents));
+                centsNote = `・基準のずれ ${cents > 0 ? '+' : ''}${Math.round(cents)} セント（自動）`;
+            } else if (cents) {
+                centsNote = `・基準のずれ ${cents > 0 ? '+' : ''}${cents} セント`;
+            }
             const common = {
                 bpm: take.bpm, grid: num('grid'), beatsPerBar: take.beatsPerBar, transpose: num('transpose'),
+                edo, centsOffset: cents,
             };
             let est = 0;
             if (result.kind === 'frames') {
@@ -716,19 +738,19 @@
                 notes = quantizeHumNotes(result.notes, { ...common, startTime: base + est, joinGap: $('join').checked ? 0.03 : 0 });
             }
             usedLatency = manual + est;
-            mml = humToMML(notes, { bpm: take.bpm, beatsPerBar: take.beatsPerBar });
+            mml = humToMML(notes, { bpm: take.bpm, beatsPerBar: take.beatsPerBar, edo });
             $('mmlOut').value = mml;
             $('resultSec').classList.remove('hidden');
             drawRoll(result, base + est);
             const engineName = $('engine').selectedOptions[0]?.textContent ?? engine;
             const latMs = Math.round(usedLatency * 1000);
             status(notes.length
-                ? `${notes.length} 音を採譜しました（${engineName}・BPM ${take.bpm}・遅れの補正 ${latMs} ms${est ? `、うち自動 ${Math.round(est * 1000)} ms` : ''}）。`
+                ? `${notes.length} 音を採譜しました（${engineName}・${tuningLabel(edo)}${centsNote}・BPM ${take.bpm}・遅れの補正 ${latMs} ms${est ? `、うち自動 ${Math.round(est * 1000)} ms` : ''}）。`
                 : '音符が見つかりませんでした。声が小さいか、1小節目より前に歌い終わっています。', !notes.length);
             loadIntoEditor();
         };
 
-        for (const id of ['engine', 'grid', 'range', 'transpose', 'latency', 'autoLatency', 'smooth', 'join'])
+        for (const id of ['engine', 'grid', 'range', 'transpose', 'edo', 'cents', 'autoCents', 'latency', 'autoLatency', 'smooth', 'join'])
             $(id).addEventListener('change', analyze);
 
         // ── 表示 ──
@@ -744,7 +766,8 @@
             const totalBars = Math.ceil(lastStep / stepsPerBar);
             const t0 = startTime - 60 / take.bpm; // 1拍前から
             const t1 = startTime + totalBars * stepsPerBar * secPerStep;
-            const tr = num('transpose');
+            // 声の点・モデルの音符も、音符と同じく移調と基準のずれを引いた高さで描く
+            const tr = num('transpose') - num('cents') / 100;
             const frames = result.kind === 'frames' ? result.frames : [];
             const rawNotes = result.kind === 'notes' ? result.notes : [];
             const all = [

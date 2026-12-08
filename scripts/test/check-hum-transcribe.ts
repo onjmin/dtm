@@ -7,7 +7,7 @@
  */
 
 import Module from "node:module";
-import { unitsToMidi } from "../../src/audio/tuning";
+import { midiToUnits, unitsToMidi } from "../../src/audio/tuning";
 
 // `src/mml/mml-parser.ts` は歌詞解析の先で歌唱合成エンジン @onjmin/koe（ブラウザ専用）を読む。
 // ノート配置しか触らないので空のスタブへ（check-mml-chord.ts と同じ）。
@@ -22,12 +22,15 @@ loader._load = (request, ...rest) =>
 const {
 	detectPitch,
 	estimateLatency,
+	estimateTuningOffset,
 	estimateLatencyFromOnsets,
 	humToMidi,
 	humToMML,
 	midiFileToRawNotes,
 	quantizeHumNotes,
 	segmentHum,
+	snapHumPitch,
+	stepSemitones,
 } =
 	require("../../src/io/hum-transcribe") as typeof import("../../src/io/hum-transcribe");
 const { parseMML } =
@@ -276,6 +279,126 @@ const REF: Ref[] = [
 	);
 }
 
+/** 終わったら結果を出す非同期の確認 */
+const pending: Promise<void>[] = [];
+
+console.log("微分音");
+{
+	// 31平均律: 段 = 12/31 半音。ド から 1段・2段… と上がる（12平均律では出せない高さ）
+	const s31 = 12 / 31;
+	const REF31: Ref[] = [
+		[0, 24, 60],
+		[24, 24, 60 + 2 * s31],
+		[48, 24, 60 + 5 * s31],
+		[72, 24, 60 + 7 * s31],
+		[96, 48, 60 + 10 * s31],
+		[144, 48, 60 + 13 * s31],
+		[192, 48, 60 + 18 * s31],
+		[240, 48, 60 + 21 * s31],
+	];
+	const r = (ref: Ref[]): Ref[] =>
+		ref.map(([a, b, m]) => [a, b, +m.toFixed(3)]);
+	const bpm = 100;
+	const lead = 2.4;
+	const frames = detectPitch(synth(REF31, bpm, lead, 0), SR);
+	const n31 = segmentHum(frames, { bpm, startTime: lead, edo: 31 });
+	check("31平均律で正解どおり", r(toRef(n31)), r(REF31));
+	const n12 = segmentHum(frames, { bpm, startTime: lead });
+	check(
+		"12平均律なら整数に丸まる",
+		n12.every((n) => Number.isInteger(n.midi)),
+		true,
+	);
+	const mml31 = humToMML(n31, { bpm, edo: 31 });
+	console.log(`        MML: ${mml31.replace(/\n/g, " ")}`);
+	check("MML に #edo=31", /^#edo=31;\n@0 /.test(mml31), true);
+	check(
+		"31平均律の MML を parseMML に通すと同じ高さ",
+		parseMML(mml31).placements.map((p) => [
+			p.startStep,
+			p.durationSteps,
+			p.pitchUnits,
+		]),
+		n31.map((n) => [n.startStep, n.durationSteps, n.pitchUnits]),
+	);
+	check(
+		"12平均律の MML に #edo は無い",
+		humToMML(n12, { bpm }).includes("#edo"),
+		false,
+	);
+
+	// MIDI（ピッチベンド付き）の往復
+	const blob = humToMidi(n31, { bpm });
+	pending.push(
+		blob.arrayBuffer().then((buf) => {
+			const raw = midiFileToRawNotes(new Uint8Array(buf));
+			check(
+				"31平均律の MIDI をベンド込みで読む",
+				quantizeHumNotes(raw, { bpm, startTime: 0, edo: 31 }).map((n) => [
+					n.startStep,
+					n.durationSteps,
+					n.pitchUnits,
+				]),
+				n31.map((n) => [n.startStep, n.durationSteps, n.pitchUnits]),
+			);
+		}),
+	);
+
+	// 24平均律（四分音）
+	const REF24: Ref[] = [
+		[0, 48, 64],
+		[48, 48, 64.5],
+		[96, 48, 65.5],
+		[144, 48, 67],
+	];
+	const n24 = segmentHum(detectPitch(synth(REF24, bpm, lead, 0), SR), {
+		bpm,
+		startTime: lead,
+		edo: 24,
+	});
+	check("24平均律（四分音）で正解どおり", toRef(n24), REF24);
+	check(
+		"24平均律の MML に #edo=24",
+		humToMML(n24, { bpm, edo: 24 }).startsWith("#edo=24;"),
+		true,
+	);
+
+	// 段の幅
+	check("段の幅（12・24）", [stepSemitones(12), stepSemitones(24)], [1, 0.5]);
+	// ボーレン＝ピアースは 3:1 を13分割（オクターブを越える）。丸めた結果は段の上にある
+	const bp = snapHumPitch(62.3, { edo: "bp" });
+	check(
+		"bp に丸めるとその段（もう一度丸めても同じ）",
+		snapHumPitch(bp.midi, { edo: "bp" }).pitchUnits,
+		bp.pitchUnits,
+	);
+	check("bp の丸めは近い", Math.abs(bp.midi - 62.3) < 1, true);
+
+	// 基準の高さのずれ: 30セント高く歌った12平均律の旋律
+	const sharp = REF.map(([a, b, m]): Ref => [a, b, m + 0.3]);
+	const fs = detectPitch(synth(sharp, bpm, lead, 0), SR);
+	const voiced = fs.flatMap((f) => (f.midi === null ? [] : [f.midi]));
+	const off = estimateTuningOffset(voiced);
+	check("30セント高めを見積もる（±8）", Math.abs(off - 30) <= 8, true);
+	// 40セント低く歌うと、補正なしではずれた音に丸まることがあるが、補正すれば正解
+	const flat = REF.map(([a, b, m]): Ref => [a, b, m - 0.4]);
+	const ff = detectPitch(synth(flat, bpm, lead, 0), SR);
+	check(
+		"40セント低めを centsOffset で直す",
+		toRef(segmentHum(ff, { bpm, startTime: lead, centsOffset: -40 })),
+		REF,
+	);
+	check(
+		"snapHumPitch: 移調と基準のずれ",
+		[
+			snapHumPitch(60.2, { transpose: 12 }).midi,
+			snapHumPitch(60.45, { centsOffset: 45 }).midi,
+			snapHumPitch(60, { edo: 24, centsOffset: -25 }).pitchUnits,
+		],
+		[72, 60, midiToUnits(60.5)],
+	);
+}
+
 {
 	// MIDI の往復: dtm の書き出し → 秒の音符 → 格子 で元に戻る
 	const notes = [
@@ -284,7 +407,7 @@ const REF: Ref[] = [
 		{ startStep: 48, durationSteps: 96, midi: 67 },
 	];
 	const blob = humToMidi(notes, { bpm: 150 });
-	blob.arrayBuffer().then((buf) => {
+	const done = blob.arrayBuffer().then((buf) => {
 		const raw = midiFileToRawNotes(new Uint8Array(buf));
 		const sec = 60 / 150 / 48;
 		check(
@@ -321,8 +444,8 @@ const REF: Ref[] = [
 			})(),
 			true,
 		);
-		finish();
 	});
+	pending.push(done);
 }
 
 const finish = (): void => {
@@ -332,3 +455,5 @@ const finish = (): void => {
 	}
 	console.log("\nすべて成功");
 };
+
+Promise.all(pending).then(finish);
