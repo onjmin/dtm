@@ -47,7 +47,9 @@ uv pip install --python tmp/hum2midi/.venv torch torchaudio --index-url https://
 uv pip install --python tmp/hum2midi/.venv torchfcpe torchcrepe soundfile numpy
 ```
 
-- torch と torchaudio は**同じ配布元から一緒に**入れる（別々だと torchaudio が CUDA の版違いで読めない）。RTX 50 系は CUDA 12.8 版（`cu128`）が要る。
+- torch と torchaudio は**同じ配布元から一緒に**入れる（別々だと torchaudio が CUDA の版違いで読めない）。RTX 50 系（sm_120）に CUDA 12.8 版（`cu128`、torch 2.7 以降）を選ぶのは、PyTorch の開発者のフォーラムでの回答
+  （「CUDA 12.8 版のバイナリはすべて Blackwell に対応、12.6 以前は sm_120 非対応の警告が出る」）に拠る。リリースノートでも実機でも確かめていない。
+  入れた後に `python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_arch_list())"` で `sm_120` が並ぶかを見る。
 - FCPE と CREPE の重みはパッケージに入っているので、別に落とすものは無い。
 - WSL の Python を使うときは、WSL の中で同じように入れて `--wsl` を付ける（Sinsy と同じ）。
 
@@ -79,7 +81,7 @@ GAME・ROSVOT・Basic Pitch・SOME の例は [hum2midi.example.json](../../scrip
 | モデル | 入れ方（例の置き場所） | 結果 | 確かめたこと（2026-12-08、クラウドの CPU） |
 |---|---|---|---|
 | **GAME**（openvpi、MIT。SOME の後継） | `tmp/hum2midi/GAME` に clone、その中の `.venv` に torch と `requirements.txt`、Releases の重み（`model.pt`・`config.yaml`・`lang_map.json`）を `ckpt/` へ | csv（小数の高さ） | 重みは GitHub の Releases にしか無く取れなかった。同じ構成の**乱数の重み**で `infer.py extract … --output-formats csv --pitch-format number` → 中継サーバー → ページまで通ることを確認（精度は未確認） |
-| **ROSVOT**（ACL 2024、MIT） | `tmp/hum2midi/ROSVOT` に clone、README の Google Drive の `checkpoints.zip` を直下に展開、`tmp/hum2midi/rosvot-venv` に torch と `librosa tqdm matplotlib pyyaml pretty_midi pyworld` | MIDI（整数の高さ） | 本物の重みで動作。本家は GPU 決め打ちなので dtm の [`hum2midi_rosvot.py`](../../scripts/misc/hum2midi_rosvot.py) から呼ぶ（GPU が無ければ CPU、1 本 7 秒ほど）。本家の試験環境は torch 2.1・CUDA 11.8 だが、torch 2.15 でも動いた（RTX 50 系は `cu128` の torch を入れる） |
+| **ROSVOT**（ACL 2024、MIT） | `tmp/hum2midi/ROSVOT` に clone、README の Google Drive の `checkpoints.zip` を直下に展開、`tmp/hum2midi/rosvot-venv` に torch と `librosa tqdm matplotlib pyyaml pretty_midi pyworld` | MIDI（整数の高さ） | 本物の重みで動作。本家は GPU 決め打ちなので dtm の [`hum2midi_rosvot.py`](../../scripts/misc/hum2midi_rosvot.py) から呼ぶ（GPU が無ければ CPU、1 本 7 秒ほど）。本家の試験環境は torch 2.1・CUDA 11.8。こちらでは CPU 版の torch 2.15 で動いた（GPU では未確認。RTX 50 系では上と同じ理由で torch 2.1 の CUDA 11.8 版は使えないとみられるので、新しい `cu128` の torch で動くかを手元で確かめる） |
 | **Basic Pitch**（Spotify） | 別環境に `pip install basic-pitch "setuptools<81"`（TensorFlow と NumPy 1 を引き込むので torch の環境と分ける） | MIDI（ピッチベンド付き） | 動作 |
 | **SOME**（openvpi、GAME の前身） | `tmp/hum2midi/SOME` に clone、Releases の重みを `ckpt/` へ | MIDI（整数の高さ） | 引数は `infer.py` のソースで確認。重みは取れず未実行 |
 
