@@ -1,5 +1,5 @@
 /**
- * 手元の歌声エンジン（NEUTRINO・OpenUtau）を dtm から呼ぶ中継サーバーの共通部品。
+ * 手元のエンジン（NEUTRINO・OpenUtau・Sinsy の歌声、hum2midi の採譜）を dtm から呼ぶ中継サーバーの共通部品。
  *
  * どの中継サーバーも同じ口を持つ:
  *   GET  /version            → エンジンの情報（JSON）
@@ -89,7 +89,32 @@ export type LocalEngineServerOptions = {
 	sing: (xml: string, model: string) => Promise<Buffer>;
 };
 
-export const startLocalEngineServer = (o: LocalEngineServerOptions): void => {
+/** 中継サーバーの1件の呼び出しに渡す道具。 */
+export type LoopbackRequest = {
+	req: IncomingMessage;
+	res: ServerResponse;
+	url: URL;
+	/** 本文を読む（maxBytes を超えたら失敗）。 */
+	readBody: (maxBytes?: number) => Promise<Buffer>;
+	send: (status: number, body: string | Buffer, type?: string) => void;
+};
+
+export type LoopbackServerOptions = {
+	/** ログの見出し。 */
+	name: string;
+	port: number;
+	allowFileOrigin: boolean;
+	/** Host・Origin・CORS・OPTIONS を通った呼び出しを処理する。例外は 500 にする。 */
+	handle: (r: LoopbackRequest) => Promise<void> | void;
+	/** 待ち受けを始めたとき。 */
+	onListening?: () => void;
+};
+
+/**
+ * 手元専用の HTTP サーバー（安全のための決まりは冒頭のとおり）。
+ * 歌声エンジンの口（{@link startLocalEngineServer}）も hum2midi もこれの上に乗る。
+ */
+export const startLoopbackServer = (o: LoopbackServerOptions): void => {
 	const allowedOrigin = (origin: string | undefined): boolean => {
 		// Origin の無い呼び出し（curl など）は通す。ブラウザの別サイトからの POST・CORS には必ず付く。
 		if (origin === undefined) return true;
@@ -110,27 +135,23 @@ export const startLocalEngineServer = (o: LocalEngineServerOptions): void => {
 		}
 	};
 
-	let queue: Promise<unknown> = Promise.resolve();
-	const singQueued = (xml: string, model: string): Promise<Buffer> => {
-		const job = queue.catch(() => {}).then(() => o.sing(xml, model));
-		queue = job;
-		return job;
-	};
-
-	const readBody = (req: IncomingMessage): Promise<string> =>
+	const readBody = (
+		req: IncomingMessage,
+		maxBytes = MAX_BODY,
+	): Promise<Buffer> =>
 		new Promise((resolve, reject) => {
 			const chunks: Buffer[] = [];
 			let size = 0;
 			req.on("data", (c: Buffer) => {
 				size += c.length;
-				if (size > MAX_BODY) {
-					reject(new Error("楽譜が大きすぎます"));
+				if (size > maxBytes) {
+					reject(new Error("本文が大きすぎます"));
 					req.destroy();
 					return;
 				}
 				chunks.push(c);
 			});
-			req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+			req.on("end", () => resolve(Buffer.concat(chunks)));
 			req.on("error", reject);
 		});
 
@@ -172,39 +193,69 @@ export const startLocalEngineServer = (o: LocalEngineServerOptions): void => {
 		if (req.method === "OPTIONS") return send(res, 204, "");
 		const url = new URL(req.url ?? "/", "http://127.0.0.1");
 		try {
-			if (req.method === "GET" && url.pathname === "/version")
-				return send(res, 200, JSON.stringify(o.info), "application/json");
-			if (req.method === "GET" && url.pathname === "/singers")
-				return send(
-					res,
-					200,
-					JSON.stringify(o.listSingers()),
-					"application/json",
-				);
-			if (req.method === "POST" && url.pathname === "/sing") {
-				const model = url.searchParams.get("model") ?? "";
-				if (!o.listSingers().some((s) => s.dir === model))
-					return send(res, 404, "その歌い手は入っていません");
-				const xml = await readBody(req);
-				const t = Date.now();
-				const wav = await singQueued(xml, model);
-				console.log(
-					`${new Date().toLocaleTimeString()} ${model} ${((Date.now() - t) / 1000).toFixed(1)}s`,
-				);
-				return send(res, 200, wav, "audio/wav");
-			}
-			send(res, 404, "not found");
+			await o.handle({
+				req,
+				res,
+				url,
+				readBody: (maxBytes) => readBody(req, maxBytes),
+				send: (status, body, type) => send(res, status, body, type),
+			});
 		} catch (err) {
 			console.error(err);
-			send(res, 500, "合成できませんでした（サーバーのログを見てください）");
+			if (!res.headersSent)
+				send(res, 500, "処理できませんでした（サーバーのログを見てください）");
 		}
 	}).listen(o.port, "127.0.0.1", () => {
 		console.log(`${o.name} 中継サーバー: http://127.0.0.1:${o.port}`);
-		console.log(
-			`歌い手: ${o
-				.listSingers()
-				.map((s) => s.dir)
-				.join(", ")}`,
-		);
+		o.onListening?.();
+	});
+};
+
+export const startLocalEngineServer = (o: LocalEngineServerOptions): void => {
+	let queue: Promise<unknown> = Promise.resolve();
+	const singQueued = (xml: string, model: string): Promise<Buffer> => {
+		const job = queue.catch(() => {}).then(() => o.sing(xml, model));
+		queue = job;
+		return job;
+	};
+
+	startLoopbackServer({
+		name: o.name,
+		port: o.port,
+		allowFileOrigin: o.allowFileOrigin,
+		onListening: () =>
+			console.log(
+				`歌い手: ${o
+					.listSingers()
+					.map((s) => s.dir)
+					.join(", ")}`,
+			),
+		handle: async ({ req, url, readBody, send }) => {
+			if (req.method === "GET" && url.pathname === "/version")
+				return send(200, JSON.stringify(o.info), "application/json");
+			if (req.method === "GET" && url.pathname === "/singers")
+				return send(200, JSON.stringify(o.listSingers()), "application/json");
+			if (req.method === "POST" && url.pathname === "/sing") {
+				const model = url.searchParams.get("model") ?? "";
+				if (!o.listSingers().some((s) => s.dir === model))
+					return send(404, "その歌い手は入っていません");
+				const xml = (await readBody()).toString("utf8");
+				const t = Date.now();
+				try {
+					const wav = await singQueued(xml, model);
+					console.log(
+						`${new Date().toLocaleTimeString()} ${model} ${((Date.now() - t) / 1000).toFixed(1)}s`,
+					);
+					return send(200, wav, "audio/wav");
+				} catch (err) {
+					console.error(err);
+					return send(
+						500,
+						"合成できませんでした（サーバーのログを見てください）",
+					);
+				}
+			}
+			send(404, "not found");
+		},
 	});
 };

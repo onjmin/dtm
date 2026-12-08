@@ -28,11 +28,20 @@ SOME・GAME・ROSVOT・VocalParse は GPU と重みが無く、実際の変換�
 ## 採った案
 
 メトロノームに合わせて歌ってもらう設計にすると、テンポ推定・小節の頭・リズムの崩れ・細切れの多くが要らなくなる
-（BPM はユーザーが決め、拍の格子に吸着させ、格子より短い揺れは1音にまとめる）。最初の版は信号処理（YIN）だけで
-ブラウザ内に閉じる（[guide/hum2midi.md](../guide/hum2midi.md)）。
+（BPM はユーザーが決め、拍の格子に吸着させ、格子より短い揺れは1音にまとめる）。
+
+最初の版からフル構成にする（2026-12-08 に方針変更）: ブラウザ内の YIN に加え、NEUTRINO と同じく手元の中継サーバーから GPU のモデルを呼ぶ
+（[guide/hum2midi.md](../guide/hum2midi.md)）。
+
+- 音高のモデルは **FCPE（torchfcpe）と CREPE（torchcrepe）**。どちらも PyPI にあり重みが同梱なので、入れるだけで動く。
+  メトロノーム前提だと区切りは格子が決めるので、要るのは「正確な音高と声の有無」で、音高のモデルが一番効く。
+- 音符を出すモデル（Basic Pitch・SOME・GAME・ROSVOT）は「MIDI を書き出すコマンド」として設定で足す形にした。
+  SOME・GAME・ROSVOT は GitHub にしか無く、このクラウド環境からは取れなかった（github.com は onjmin/dtm 以外が 403）ので、専用の口は作らず未確認の例だけ置く。
+- Basic Pitch は TensorFlow と NumPy 1 を引き込み、torch の環境と同居できない。`resampy` が `pkg_resources` を読むので `setuptools<81` も要る。
+- 採らなかった案: RMVPE（重みは HF にあるがモデルの定義が RVC の中にしか無い）、ブラウザで ONNX を動かす（GPU の PC があるなら中継サーバーの方が単純）。
 
 ## 次にやること（未着手）
 
-- 実際の声の録音（正解付き）を集めて測る。HumTrans を使うなら上の時刻ずれを先に解く。
-- 精度が足りなければ GAME を ONNX でブラウザに載せて、YIN と置き換えて比べる。
-- 遅れの較正（クリックに合わせて手を叩く）。
+- 実際の声の録音（正解付き）を集めて、YIN・FCPE・CREPE・Basic Pitch を測る。HumTrans を使うなら上の時刻ずれを先に解く。
+- 手元の PC（RTX 5060 Ti）で CUDA と Windows・WSL の起動を確かめる。
+- SOME・GAME・ROSVOT の推論スクリプトの引数を確かめて、設定の例を確かなものにする。

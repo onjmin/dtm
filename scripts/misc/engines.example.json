@@ -10,5 +10,10 @@
 		"dir": "tmp/enunu/server/SimpleEnunuServer-0.5.0/SimpleEnunuServer-0.5.0"
 	},
 	"sinsy": { "wsl": true, "python": "/home/<ユーザー>/dtm-sinsy/bin/python" },
+	"hum2midi": {
+		"python": "tmp/hum2midi/.venv/Scripts/python.exe",
+		"device": "cuda",
+		"config": "hum2midi.local.json"
+	},
 	"demo": { "build": true }
 }

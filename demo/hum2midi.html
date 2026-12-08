@@ -214,6 +214,10 @@
             min-height: 40px;
         }
 
+        code {
+            color: var(--peach, #ffccaa);
+        }
+
         .hidden {
             display: none !important;
         }
@@ -275,12 +279,27 @@
                 <label>遅れの補正（ミリ秒）<input id="latency" type="number" min="-500" max="1000" step="5" value="0" /></label>
                 <label class="check"><input id="autoLatency" type="checkbox" checked />遅れを自動で見積もる</label>
                 <label class="check"><input id="smooth" type="checkbox" checked />しゃくりをまとめる</label>
+                <label class="check"><input id="join" type="checkbox" checked />同じ高さの切れ目をつなぐ（音符を出すモデル）</label>
+            </div>
+            <div class="row" style="margin-top:8px">
+                <button id="calibBtn">遅れを測る</button>
+                <span class="hint">クリックが8回鳴ります。5回目から8回目に合わせて「タッ」と声を出すか手を叩くと、遅れを測って上の欄に入れます（このブラウザに覚えます）。</span>
             </div>
             <p class="hint">設定を変えると、録り直さずに解析し直します（テンポ・拍子・カウントインは録音時の値を使います）。</p>
         </section>
 
         <section>
-            <h2>2. 録音</h2>
+            <h2>2. 解析エンジン</h2>
+            <div class="row">
+                <label>エンジン<select id="engine"><option value="browser">ブラウザ（YIN・信号処理）</option></select></label>
+                <button id="serverBtn">手元のサーバーを探す</button>
+            </div>
+            <p id="serverStatus" class="hint"></p>
+            <p class="hint">GPU のモデル（FCPE・CREPE・Basic Pitch など）は、同じ PC で <code>hum2midi-server</code> を動かし、このページを手元（localhost）で開いたときに選べます。手順は docs/guide/hum2midi.md。</p>
+        </section>
+
+        <section>
+            <h2>3. 録音</h2>
             <div class="row">
                 <button id="recBtn" class="rec">● 録音</button>
                 <div class="beats" id="beatsView"></div>
@@ -299,9 +318,9 @@
         </section>
 
         <section id="resultSec" class="hidden">
-            <h2>3. 結果</h2>
+            <h2>4. 結果</h2>
             <canvas id="roll" width="1800" height="520"></canvas>
-            <p class="hint">点＝声の高さ、帯＝採譜した音符、縦線＝拍（太線は小節）。</p>
+            <p class="hint">点＝声の高さ（音高のエンジン）、細い枠＝モデルが出した音符（音符のエンジン）、帯＝採譜した音符、縦線＝拍（太線は小節）。</p>
             <div class="row" style="margin:8px 0">
                 <button id="playMml">▶ 採譜を再生</button>
                 <button id="playRec">▶ 録音を再生</button>
@@ -319,7 +338,7 @@
         </section>
 
         <section id="editorSec" class="hidden">
-            <h2>4. 直す（dtm）</h2>
+            <h2>5. 直す（dtm）</h2>
             <div id="editor"></div>
         </section>
     </main>
@@ -329,11 +348,17 @@
     </footer>
 
     <script type="module">
-        const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+        const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
         const DTM = await import(isLocal
             ? new URL('./dist/index.mjs', location.origin).href
             : './index.mjs');
-        const { createDtmStudio, detectPitch, segmentHum, estimateLatency, humToMML, humToMidi, encodeWavPCM16 } = DTM;
+        const {
+            createDtmStudio, detectPitch, segmentHum, estimateLatency, estimateLatencyFromOnsets, detectOnsets,
+            quantizeHumNotes, humToMML, humToMidi, encodeWavPCM16,
+        } = DTM;
+
+        const SERVER = 'http://127.0.0.1:50025';
+        const LAT_KEY = 'hum2midi.latencyMs';
 
         const $ = (id) => document.getElementById(id);
         const num = (id) => Number($(id).value);
@@ -344,19 +369,29 @@
 
         let studio = null;
         const getStudio = async () => {
-            studio ??= await createDtmStudio();
+            if (!studio) {
+                studio = await createDtmStudio();
+                // 較正していなければ、出力の遅れ（聞こえるクリックが遅れる分）を最初の値にする
+                if (localStorage.getItem(LAT_KEY) === null) {
+                    const ctx = studio.audioContext;
+                    $('latency').value = String(Math.round(((ctx.outputLatency || ctx.baseLatency || 0)) * 1000));
+                }
+            }
             return studio;
         };
+        const saved = localStorage.getItem(LAT_KEY);
+        if (saved !== null) $('latency').value = saved;
 
         // ── 状態 ──
-        /** 解析対象: { samples, sampleRate, startTime(秒), bpm, beatsPerBar, baseLatency(秒) } */
+        /** 解析対象: { samples, sampleRate, startTime(録音の何秒目が1小節目の頭か), bpm, beatsPerBar } */
         let take = null;
-        /** 声の高さの設定ごとのフレームのキャッシュ */
-        let framesCache = new Map();
+        /** エンジン・声の高さごとの解析結果のキャッシュ（{kind:'frames', frames} か {kind:'notes', notes}） */
+        let resultCache = new Map();
         let notes = [];
         let mml = '';
         let usedLatency = 0;
         let daw = null;
+        let analyzeSeq = 0;
 
         const RANGES = { auto: [65, 1000], high: [145, 1050], low: [65, 500] };
 
@@ -374,9 +409,42 @@
         renderBeats(num('beats'));
         $('beats').addEventListener('change', () => renderBeats(num('beats')));
 
-        // ── 録音 ──
-        let rec = null;
+        // ── 手元のサーバー ──
+        let serverEngines = [];
+        const findServer = async () => {
+            const sel = $('engine');
+            const keep = sel.value;
+            for (const o of [...sel.options]) if (o.value !== 'browser') o.remove();
+            serverEngines = [];
+            if (!isLocal) {
+                $('serverStatus').textContent = 'このページは手元で開かれていないので、手元のサーバーは使いません（ブラウザだけで解析します）。';
+                return;
+            }
+            $('serverStatus').textContent = '手元のサーバーを探しています…';
+            try {
+                const r = await fetch(`${SERVER}/version`, { signal: AbortSignal.timeout(30000) });
+                const info = await r.json();
+                serverEngines = info.engines ?? [];
+                for (const e of serverEngines) {
+                    const o = document.createElement('option');
+                    o.value = e.id;
+                    o.textContent = `${e.name}（${e.kind === 'notes' ? '音符' : '音高'}・${info.device}）`;
+                    sel.appendChild(o);
+                }
+                $('serverStatus').textContent = serverEngines.length
+                    ? `手元のサーバー: ${serverEngines.map((e) => e.name).join('・')}（${info.device}）`
+                    : '手元のサーバーはありますが、使えるエンジンがありません（サーバーのログを見てください）。';
+                const first = serverEngines.find((e) => e.kind === 'frames') ?? serverEngines[0];
+                sel.value = [...sel.options].some((o) => o.value === keep) && keep !== 'browser'
+                    ? keep : (first ? first.id : 'browser');
+            } catch {
+                $('serverStatus').textContent = `手元のサーバー（${SERVER}）が見つかりません。ブラウザだけで解析します。`;
+            }
+        };
+        $('serverBtn').addEventListener('click', async () => { await findServer(); analyze(); });
+        findServer();
 
+        // ── 録音（メトロノームを鳴らしながら）──
         const click = (ctx, dest, when, head) => {
             const o = ctx.createOscillator();
             const g = ctx.createGain();
@@ -389,24 +457,19 @@
             o.stop(when + 0.06);
         };
 
-        const startRecording = async () => {
+        let rec = null;
+
+        /**
+         * クリックを鳴らしながら録る。totalBeats が null なら stopCapture() まで。
+         * 終わると { samples, sampleRate, clickAt(拍 → 録音の秒) } で resolve する。
+         */
+        const capture = async ({ bpm, beatsPerBar, totalBeats, onBeat }) => {
             const s = await getStudio();
             const ctx = s.audioContext;
             if (ctx.state === 'suspended') await ctx.resume();
-            let stream;
-            try {
-                stream = await navigator.mediaDevices.getUserMedia({
-                    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-                });
-            } catch (e) {
-                status(`マイクを使えませんでした: ${e.message}`, true);
-                return;
-            }
-            stopPlayback();
-            const bpm = num('bpm');
-            const beatsPerBar = num('beats');
-            const countIn = num('countIn');
-            const bars = num('bars');
+            const stream = await navigator.mediaDevices.getUserMedia({
+                audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+            });
             const spb = 60 / bpm;
             const bufSize = 2048;
             const src = ctx.createMediaStreamSource(stream);
@@ -425,84 +488,139 @@
             src.connect(proc);
             proc.connect(mute).connect(ctx.destination);
 
-            const t0 = ctx.currentTime + 0.4; // 最初のカウント
-            const songStart = t0 + countIn * beatsPerBar * spb;
-            const endAt = bars > 0 ? songStart + bars * beatsPerBar * spb : Infinity;
+            const t0 = ctx.currentTime + 0.4;
+            const endAt = totalBeats === null ? Infinity : t0 + totalBeats * spb;
             let nextBeat = 0;
-            const schedule = () => {
-                const horizon = ctx.currentTime + 0.3;
-                while (t0 + nextBeat * spb < Math.min(horizon, endAt - 0.01)) {
-                    click(ctx, met, t0 + nextBeat * spb, nextBeat % beatsPerBar === 0);
-                    nextBeat++;
-                }
-            };
-            schedule();
-            const timer = setInterval(() => {
-                schedule();
-                if (ctx.currentTime >= endAt + 0.3) stopRecording();
-            }, 50);
-            const draw = () => {
-                if (!rec) return;
-                const t = ctx.currentTime - t0;
-                if (t >= 0) {
-                    const beat = Math.floor(t / spb);
-                    renderBeats(beatsPerBar, beat % beatsPerBar);
-                    const bar = Math.floor(beat / beatsPerBar) - countIn + 1;
-                    $('barView').textContent = bar <= 0
-                        ? `カウント ${beat % beatsPerBar + 1}`
-                        : `${bar} 小節目${bars > 0 ? ` / ${bars}` : ''}`;
-                }
-                requestAnimationFrame(draw);
-            };
-            rec = { ctx, stream, src, proc, mute, met, chunks, timer, songStart, bufSize, bpm, beatsPerBar, get firstPlayback() { return firstPlayback; } };
-            requestAnimationFrame(draw);
-            $('recBtn').textContent = '■ 停止';
-            $('recBtn').classList.add('on');
-            status('カウントの後、1小節目から歌ってください。');
+            let lastShown = -1;
+            return new Promise((resolve, reject) => {
+                const finish = () => {
+                    clearInterval(timer);
+                    met.disconnect();
+                    src.disconnect();
+                    proc.disconnect();
+                    mute.disconnect();
+                    proc.onaudioprocess = null;
+                    for (const tr of stream.getTracks()) tr.stop();
+                    rec = null;
+                    if (firstPlayback === null || chunks.length === 0) {
+                        reject(new Error('音が録れませんでした'));
+                        return;
+                    }
+                    const len = chunks.reduce((n, c) => n + c.length, 0);
+                    const samples = new Float32Array(len);
+                    let o = 0;
+                    for (const c of chunks) {
+                        samples.set(c, o);
+                        o += c.length;
+                    }
+                    // 最初のバッファの入力は playbackTime より1バッファ分前に録られている
+                    const origin = firstPlayback - bufSize / ctx.sampleRate;
+                    resolve({ samples, sampleRate: ctx.sampleRate, clickAt: (beat) => t0 + beat * spb - origin });
+                };
+                const timer = setInterval(() => {
+                    const horizon = ctx.currentTime + 0.3;
+                    while (t0 + nextBeat * spb < Math.min(horizon, endAt - 0.01)) {
+                        click(ctx, met, t0 + nextBeat * spb, nextBeat % beatsPerBar === 0);
+                        nextBeat++;
+                    }
+                    const beat = Math.floor((ctx.currentTime - t0) / spb);
+                    if (beat >= 0 && beat !== lastShown) {
+                        lastShown = beat;
+                        onBeat?.(beat);
+                    }
+                    if (ctx.currentTime >= endAt + 0.3) finish();
+                }, 20);
+                rec = { stop: finish };
+            });
         };
 
-        const stopRecording = () => {
-            if (!rec) return;
-            const r = rec;
-            rec = null;
-            clearInterval(r.timer);
-            r.met.disconnect();
-            r.src.disconnect();
-            r.proc.disconnect();
-            r.mute.disconnect();
-            r.proc.onaudioprocess = null;
-            for (const tr of r.stream.getTracks()) tr.stop();
-            $('recBtn').textContent = '● 録音';
-            $('recBtn').classList.remove('on');
-            $('barView').textContent = '';
-            renderBeats(r.beatsPerBar);
-            if (r.firstPlayback === null || r.chunks.length === 0) {
-                status('音が録れませんでした。', true);
+        const setRecUi = (on) => {
+            $('recBtn').textContent = on ? '■ 停止' : '● 録音';
+            $('recBtn').classList.toggle('on', on);
+            $('calibBtn').disabled = on;
+            if (!on) {
+                $('barView').textContent = '';
+                renderBeats(num('beats'));
+            }
+        };
+
+        $('recBtn').addEventListener('click', async () => {
+            if (rec) {
+                rec.stop();
                 return;
             }
-            const len = r.chunks.reduce((n, c) => n + c.length, 0);
-            const samples = new Float32Array(len);
-            let o = 0;
-            for (const c of r.chunks) {
-                samples.set(c, o);
-                o += c.length;
+            stopPlayback();
+            const bpm = num('bpm');
+            const beatsPerBar = num('beats');
+            const countIn = num('countIn');
+            const bars = num('bars');
+            const countBeats = countIn * beatsPerBar;
+            setRecUi(true);
+            status('カウントの後、1小節目から歌ってください。');
+            try {
+                const got = await capture({
+                    bpm, beatsPerBar,
+                    totalBeats: bars > 0 ? countBeats + bars * beatsPerBar : null,
+                    onBeat: (beat) => {
+                        renderBeats(beatsPerBar, beat % beatsPerBar);
+                        const bar = Math.floor(beat / beatsPerBar) - countIn + 1;
+                        $('barView').textContent = bar <= 0
+                            ? `カウント ${beat % beatsPerBar + 1}`
+                            : `${bar} 小節目${bars > 0 ? ` / ${bars}` : ''}`;
+                    },
+                });
+                setRecUi(false);
+                take = {
+                    samples: got.samples, sampleRate: got.sampleRate,
+                    startTime: got.clickAt(countBeats), bpm, beatsPerBar,
+                };
+                resultCache = new Map();
+                analyze();
+            } catch (e) {
+                setRecUi(false);
+                status(`録音できませんでした: ${e.message}`, true);
             }
-            const sr = r.ctx.sampleRate;
-            // 最初のバッファの入力は playbackTime より1バッファ分前に録られている
-            const recOrigin = r.firstPlayback - r.bufSize / sr;
-            // 聞こえるクリックは出力の遅れぶん遅い
-            const outLat = (r.ctx.outputLatency || r.ctx.baseLatency || 0);
-            take = {
-                samples, sampleRate: sr,
-                startTime: r.songStart - recOrigin,
-                baseLatency: outLat,
-                bpm: r.bpm, beatsPerBar: r.beatsPerBar,
-            };
-            framesCache = new Map();
-            analyze();
-        };
+        });
 
-        $('recBtn').addEventListener('click', () => (rec ? stopRecording() : startRecording()));
+        // ── 遅れの較正 ──
+        $('calibBtn').addEventListener('click', async () => {
+            if (rec) return;
+            stopPlayback();
+            const bpm = 100;
+            $('calibBtn').disabled = true;
+            $('recBtn').disabled = true;
+            status('5回目から8回目のクリックに合わせて「タッ」と声を出すか、手を叩いてください。');
+            try {
+                const got = await capture({
+                    bpm, beatsPerBar: 4, totalBeats: 9,
+                    onBeat: (beat) => renderBeats(4, beat % 4),
+                });
+                // 声・手拍子の立ち上がり（音量だけで見る）を、クリックの時刻と組にする
+                const frames = detectPitch(got.samples, got.sampleRate, { minHz: 30, maxHz: 4000, threshold: 1 })
+                    .map((f) => ({ ...f, midi: 0 }));
+                const onsets = detectOnsets(frames);
+                const diffs = [];
+                for (let b = 4; b < 8; b++) {
+                    const c = got.clickAt(b);
+                    const near = onsets.filter((t) => t > c - 0.15 && t < c + 0.45);
+                    if (near.length) diffs.push(near[0] - c);
+                }
+                if (diffs.length < 3) throw new Error('声・手拍子が聞き取れませんでした。もう少し大きく、クリックに合わせてください');
+                diffs.sort((a, b) => a - b);
+                const ms = Math.round(diffs[Math.floor(diffs.length / 2)] * 1000);
+                $('latency').value = String(ms);
+                localStorage.setItem(LAT_KEY, String(ms));
+                await analyze();
+                status(`遅れは ${ms} ms でした（${diffs.length} 回の中央値）。この値を使います。`);
+            } catch (e) {
+                status(`測れませんでした: ${e.message}`, true);
+            } finally {
+                $('calibBtn').disabled = false;
+                $('recBtn').disabled = false;
+                renderBeats(num('beats'));
+            }
+        });
+        $('latency').addEventListener('change', () => localStorage.setItem(LAT_KEY, $('latency').value));
 
         // ── ファイルから ──
         $('fileBtn').addEventListener('click', async () => {
@@ -521,12 +639,12 @@
                     samples = new Float32Array(ch.length);
                     for (let i = 0; i < ch.length; i++) samples[i] = (ch[i] + r[i]) / 2;
                 }
+                // ファイルは録音の遅れが無いので、補正は自動の見積もりだけにする
                 take = {
                     samples, sampleRate: buf.sampleRate,
-                    startTime: num('fileStart'), baseLatency: 0,
-                    bpm: num('bpm'), beatsPerBar: num('beats'),
+                    startTime: num('fileStart'), bpm: num('bpm'), beatsPerBar: num('beats'), fromFile: true,
                 };
-                framesCache = new Map();
+                resultCache = new Map();
                 analyze();
             } catch (e) {
                 status(`読み込めませんでした: ${e.message}`, true);
@@ -534,43 +652,87 @@
         });
 
         // ── 解析 ──
-        const analyze = () => {
-            if (!take) return;
-            const rangeKey = $('range').value;
-            let frames = framesCache.get(rangeKey);
-            if (!frames) {
-                const [minHz, maxHz] = RANGES[rangeKey];
-                frames = detectPitch(take.samples, take.sampleRate, { minHz, maxHz });
-                framesCache.set(rangeKey, frames);
+        /** 手元のサーバーへ送るため 16kHz のモノラル WAV にする */
+        const toWav16k = async (samples, sr) => {
+            const rate = 16000;
+            const off = new OfflineAudioContext(1, Math.ceil((samples.length * rate) / sr), rate);
+            const b = off.createBuffer(1, samples.length, sr);
+            b.copyToChannel(samples, 0);
+            const n = off.createBufferSource();
+            n.buffer = b;
+            n.connect(off.destination);
+            n.start();
+            const out = await off.startRendering();
+            return encodeWavPCM16([out.getChannelData(0)], rate);
+        };
+
+        const getResult = async (engine, rangeKey) => {
+            const key = `${engine}:${rangeKey}`;
+            if (resultCache.has(key)) return resultCache.get(key);
+            const [minHz, maxHz] = RANGES[rangeKey];
+            let result;
+            if (engine === 'browser') {
+                result = { kind: 'frames', frames: detectPitch(take.samples, take.sampleRate, { minHz, maxHz }) };
+            } else {
+                status('手元のサーバーで解析しています…');
+                const wav = await toWav16k(take.samples, take.sampleRate);
+                const r = await fetch(`${SERVER}/transcribe?engine=${encodeURIComponent(engine)}&fmin=${minHz}&fmax=${maxHz}`, {
+                    method: 'POST', body: wav, headers: { 'Content-Type': 'audio/wav' },
+                });
+                if (!r.ok) throw new Error(await r.text());
+                const j = await r.json();
+                result = j.kind === 'notes'
+                    ? { kind: 'notes', notes: j.notes.map(([start, end, midi]) => ({ start, end, midi })) }
+                    : { kind: 'frames', frames: j.frames.map(([time, midi, rms]) => ({ time, midi, rms })) };
             }
-            const base = take.startTime + take.baseLatency + num('latency') / 1000;
-            const est = $('autoLatency').checked ? estimateLatency(frames, take.bpm, base) : 0;
-            usedLatency = take.baseLatency + num('latency') / 1000 + est;
-            const startTime = base + est;
-            notes = segmentHum(frames, {
-                bpm: take.bpm,
-                startTime,
-                grid: num('grid'),
-                beatsPerBar: take.beatsPerBar,
-                smooth: $('smooth').checked,
-                transpose: num('transpose'),
-            });
+            resultCache.set(key, result);
+            return result;
+        };
+
+        const analyze = async () => {
+            if (!take) return;
+            const seq = ++analyzeSeq;
+            const engine = $('engine').value;
+            let result;
+            try {
+                result = await getResult(engine, $('range').value);
+            } catch (e) {
+                status(`解析できませんでした: ${e.message}`, true);
+                return;
+            }
+            if (seq !== analyzeSeq) return; // 新しい解析が始まった
+            const manual = take.fromFile ? 0 : num('latency') / 1000;
+            const base = take.startTime + manual;
+            const auto = $('autoLatency').checked;
+            const common = {
+                bpm: take.bpm, grid: num('grid'), beatsPerBar: take.beatsPerBar, transpose: num('transpose'),
+            };
+            let est = 0;
+            if (result.kind === 'frames') {
+                est = auto ? estimateLatency(result.frames, take.bpm, base) : 0;
+                notes = segmentHum(result.frames, { ...common, startTime: base + est, smooth: $('smooth').checked });
+            } else {
+                est = auto ? estimateLatencyFromOnsets(result.notes.map((n) => n.start), take.bpm, base) : 0;
+                notes = quantizeHumNotes(result.notes, { ...common, startTime: base + est, joinGap: $('join').checked ? 0.03 : 0 });
+            }
+            usedLatency = manual + est;
             mml = humToMML(notes, { bpm: take.bpm, beatsPerBar: take.beatsPerBar });
             $('mmlOut').value = mml;
             $('resultSec').classList.remove('hidden');
-            drawRoll(frames, startTime);
+            drawRoll(result, base + est);
+            const engineName = $('engine').selectedOptions[0]?.textContent ?? engine;
             const latMs = Math.round(usedLatency * 1000);
             status(notes.length
-                ? `${notes.length} 音を採譜しました（BPM ${take.bpm}・遅れの補正 ${latMs} ms${est ? `、うち自動 ${Math.round(est * 1000)} ms` : ''}）。`
+                ? `${notes.length} 音を採譜しました（${engineName}・BPM ${take.bpm}・遅れの補正 ${latMs} ms${est ? `、うち自動 ${Math.round(est * 1000)} ms` : ''}）。`
                 : '音符が見つかりませんでした。声が小さいか、1小節目より前に歌い終わっています。', !notes.length);
             loadIntoEditor();
         };
 
-        for (const id of ['grid', 'range', 'transpose', 'latency', 'autoLatency', 'smooth'])
+        for (const id of ['engine', 'grid', 'range', 'transpose', 'latency', 'autoLatency', 'smooth', 'join'])
             $(id).addEventListener('change', analyze);
 
         // ── 表示 ──
-        const drawRoll = (frames, startTime) => {
+        const drawRoll = (result, startTime) => {
             const cv = $('roll');
             const g = cv.getContext('2d');
             const W = cv.width, H = cv.height;
@@ -583,14 +745,18 @@
             const t0 = startTime - 60 / take.bpm; // 1拍前から
             const t1 = startTime + totalBars * stepsPerBar * secPerStep;
             const tr = num('transpose');
-            const voicedMidi = frames.filter((f) => f.midi !== null && f.time >= t0 && f.time <= t1).map((f) => f.midi + tr);
-            const all = [...voicedMidi, ...notes.map((n) => n.midi)];
+            const frames = result.kind === 'frames' ? result.frames : [];
+            const rawNotes = result.kind === 'notes' ? result.notes : [];
+            const all = [
+                ...frames.filter((f) => f.midi !== null && f.time >= t0 && f.time <= t1).map((f) => f.midi + tr),
+                ...rawNotes.filter((n) => n.end >= t0 && n.start <= t1).map((n) => n.midi + tr),
+                ...notes.map((n) => n.midi),
+            ];
             const lo = Math.floor(Math.min(...all, 60)) - 2;
             const hi = Math.ceil(Math.max(...all, 72)) + 2;
             const x = (t) => ((t - t0) / (t1 - t0)) * W;
             const y = (m) => H - ((m - lo) / (hi - lo)) * H;
             const rowH = H / (hi - lo);
-            // 鍵盤の段
             for (let m = lo; m < hi; m++) {
                 if ([1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12)) {
                     g.fillStyle = '#0b1226';
@@ -602,13 +768,11 @@
                     g.fillText(`C${m / 12 - 1}`, 4, y(m) + 6);
                 }
             }
-            // 拍・小節
             for (let b = 0; b <= totalBars * take.beatsPerBar; b++) {
                 const xx = x(startTime + b * 48 * secPerStep);
                 g.fillStyle = b % take.beatsPerBar === 0 ? '#83769c' : '#1d2b53';
                 g.fillRect(xx, 0, b % take.beatsPerBar === 0 ? 3 : 1, H);
             }
-            // 音符
             g.fillStyle = 'rgba(0, 228, 54, 0.55)';
             g.strokeStyle = '#00e436';
             g.lineWidth = 2;
@@ -618,7 +782,10 @@
                 g.fillRect(xa, y(n.midi + 0.5), xb - xa - 2, rowH);
                 g.strokeRect(xa, y(n.midi + 0.5), xb - xa - 2, rowH);
             }
-            // 声の高さ
+            g.strokeStyle = '#ff77a8';
+            for (const n of rawNotes) {
+                g.strokeRect(x(n.start), y(n.midi + tr + 0.3), x(n.end) - x(n.start), rowH * 0.6);
+            }
             g.fillStyle = '#ffec27';
             for (const f of frames) {
                 if (f.midi === null || f.time < t0 || f.time > t1) continue;
@@ -631,11 +798,8 @@
             if (!notes.length) return;
             const s = await getStudio();
             $('editorSec').classList.remove('hidden');
-            if (!daw) {
-                daw = s.mountEditor($('editor'), { initialMML: mml });
-            } else {
-                daw.loadMML(mml);
-            }
+            if (!daw) daw = s.mountEditor($('editor'), { initialMML: mml });
+            else daw.loadMML(mml);
         };
         const currentMml = () => (daw ? daw.getMML().full : mml);
 

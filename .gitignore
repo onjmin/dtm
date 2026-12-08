@@ -5,6 +5,8 @@ AGENTS.md
 tmp
 # 手元のエンジンの置き場所（start-engines.ts が読む）
 engines.local.json
+# hum2midi の採譜サーバーに足す外部コマンド（hum2midi-server.ts の --config）
+hum2midi.local.json
 scratch
 # 耳コピ（他人の曲）から作るデータ。元曲にたどれるので git にもバンドルにも入れず、scripts/ から渡す
 src/compose/compose-skeletons.ts

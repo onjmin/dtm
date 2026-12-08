@@ -30,7 +30,7 @@ GitHub Pages の公開物（typedoc と `demo/`）は CI が `docs/` を作り�
 - [parseChord.md](guide/parseChord.md) — `parseChord` / `parseChords` の使い方
 - [strata-compose.md](guide/strata-compose.md) — Strata に界隈曲を作らせる手順
 - [external-soundfont.md](guide/external-soundfont.md) — 外部のサウンドフォント（.sf2）をファイルか URL で読んで鳴らす
-- [hum2midi.md](guide/hum2midi.md) — hum2midi（メトロノームに合わせた鼻歌を MML / MIDI に）の使い方と仕組み
+- [hum2midi.md](guide/hum2midi.md) — hum2midi（メトロノームに合わせた鼻歌を MML / MIDI に）の使い方・手元の GPU の中継サーバー・仕組み
 
 手元の歌声エンジン（試作）。**入れるときはまず local-engines-setup.md から。** 各エンジンのページは細かい話。
 

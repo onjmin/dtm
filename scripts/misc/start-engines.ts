@@ -1,5 +1,5 @@
 /**
- * 手元の歌声エンジンとデモの DAW をまとめて起動する。
+ * 手元の歌声エンジン・hum2midi の採譜サーバーとデモの DAW をまとめて起動する。
  *
  *   pnpm engines                       （= npx tsx scripts/misc/start-engines.ts）
  *   pnpm engines --only voicevox,neutrino
@@ -30,6 +30,14 @@ type EngineConfig = {
 	openutau?: { dir: string; dotnetRoot?: string; args?: string[] };
 	enunu?: { dir: string };
 	sinsy?: { python: string; wsl?: boolean; args?: string[] };
+	/** hum2midi の採譜（FCPE・CREPE を入れた Python と、音符を出す外部コマンドの設定） */
+	hum2midi?: {
+		python?: string;
+		wsl?: boolean;
+		device?: string;
+		config?: string;
+		args?: string[];
+	};
 	demo?: boolean | { build?: boolean };
 };
 
@@ -128,6 +136,23 @@ if (config.sinsy) {
 			...(config.sinsy.args ?? []),
 		]),
 		needs: tsxCli,
+	});
+}
+if (config.hum2midi) {
+	const h = config.hum2midi;
+	launches.push({
+		name: "hum2midi",
+		port: 50025,
+		cmd: process.execPath,
+		args: tsx("scripts/misc/hum2midi-server.ts", [
+			...(h.wsl ? ["--wsl"] : []),
+			// WSL の中の Python はそのまま、Windows・Linux の Python は相対ならリポジトリ直下から
+			...(h.python ? ["--python", h.wsl ? h.python : at(h.python)] : []),
+			...(h.device ? ["--device", h.device] : []),
+			...(h.config ? ["--config", at(h.config)] : []),
+			...(h.args ?? []),
+		]),
+		needs: h.python && !h.wsl ? at(h.python) : h.config ? at(h.config) : tsxCli,
 	});
 }
 if (config.demo) {

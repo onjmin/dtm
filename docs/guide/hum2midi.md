@@ -2,27 +2,98 @@
 
 メトロノームに合わせて鼻歌を歌うと、拍に揃った dtm 形式の MML と MIDI にするページ。
 ページは [demo/hum2midi.html](../../demo/hum2midi.html)（公開版は `https://onjmin.github.io/dtm/demo/hum2midi.html`、手元は `pnpm dev` の後 `http://localhost:40298/hum2midi.html`）。
-採譜の本体は [src/io/hum-transcribe.ts](../../src/io/hum-transcribe.ts) で、ライブラリからも使える。処理はブラウザの中だけで、録音はどこにも送らない。
+
+解析は2通り。
+
+| どこで | エンジン | 使えるとき |
+| :--- | :--- | :--- |
+| ブラウザの中 | YIN（信号処理） | いつでも（公開版も） |
+| 同じ PC の中継サーバー（GPU） | FCPE・CREPE（音高）、Basic Pitch・SOME など MIDI を書き出すもの（音符） | ページを手元（localhost）で開き、`hum2midi-server` を動かしているとき |
+
+形は NEUTRINO と同じ（[neutrino-sing.md](neutrino-sing.md)）: ブラウザで開いた手元の dtm のページが、`127.0.0.1` の中継サーバーを呼び、
+中継サーバーが手元の Python（GPU）を動かす。録音はその PC の外へ出ない。
 
 ## 使い方
 
-1. テンポ・拍子・カウントイン・録音する小節数・格子（8分・3連8分・16分・3連16分）を決める。
-2. 「録音」を押し、カウントの後の1小節目から歌う。イヤホン推奨（スピーカーだとクリックを拾う）。
-3. 結果の図（点＝声の高さ、帯＝音符）を見て、格子・声の高さ・移調・遅れの補正を変えると録り直さずに解析し直す。
-4. 下の dtm の DAW で直し、MML をコピー／保存、MIDI を保存する（DAW で直した内容が反映される）。
+1. 設定: テンポ・拍子・カウントイン・録音する小節数・格子（8分・3連8分・16分・3連16分）。
+2. 解析エンジン: 手元のサーバーが動いていれば自動で見つけて選ぶ（音高のエンジンを優先）。無ければブラウザ。
+3. 初回だけ「遅れを測る」: クリックが8回鳴るので、5〜8回目に合わせて「タッ」と声を出すか手を叩く。中央値を「遅れの補正」に入れ、ブラウザに覚える。
+   Bluetooth のイヤホンのように遅れが大きいときは必ず測る（自動の見積もりは 8分音符の半分弱までしか探さない）。
+4. 「録音」を押し、カウントの後の1小節目から歌う。イヤホン推奨（スピーカーだとクリックを拾う）。
+5. 結果の図（点＝声の高さ、細い枠＝モデルの音符、帯＝採譜した音符）を見て、エンジン・格子・声の高さ・移調・遅れを変えると録り直さずに解析し直す。
+6. 下の dtm の DAW で直し、MML をコピー／保存、MIDI を保存する（DAW で直した内容が反映される）。
 
 録音済みの音声ファイルからも作れる（「録音済みのファイルから作る」で、1小節目の頭の秒を指定）。
+
+## 手元の GPU を使う（中継サーバー）
+
+### 1. Python の環境を作る（Windows、RTX 50 系の例）
+
+```bash
+uv venv tmp/hum2midi/.venv --python 3.11
+uv pip install --python tmp/hum2midi/.venv torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+uv pip install --python tmp/hum2midi/.venv torchfcpe torchcrepe soundfile numpy
+```
+
+- torch と torchaudio は**同じ配布元から一緒に**入れる（別々だと torchaudio が CUDA の版違いで読めない）。RTX 50 系は CUDA 12.8 版（`cu128`）が要る。
+- FCPE と CREPE の重みはパッケージに入っているので、別に落とすものは無い。
+- WSL の Python を使うときは、WSL の中で同じように入れて `--wsl` を付ける（Sinsy と同じ）。
+
+### 2. 起動する
+
+```bash
+npx tsx scripts/misc/hum2midi-server.ts --python tmp/hum2midi/.venv/Scripts/python.exe --device cuda
+```
+
+既定は `http://127.0.0.1:50025`。`--port` で変える。`--device auto` なら GPU があれば使う。`--engines fcpe` で読むモデルを絞れる。
+`pnpm engines` でまとめて起動するときは `engines.local.json` に書く（[engines.example.json](../../scripts/misc/engines.example.json) の `hum2midi`）。
+
+### 3. 音符を出すモデルを足す（任意）
+
+MIDI を書き出すコマンドなら何でも足せる。リポジトリ直下に `hum2midi.local.json`（git 管理外）を作り、`--config hum2midi.local.json` で渡す。
+例は [hum2midi.example.json](../../scripts/misc/hum2midi.example.json)。
+
+```json
+{ "engines": [
+  { "id": "basic_pitch", "name": "Basic Pitch", "cmd": ["tmp/hum2midi/bp-venv/Scripts/basic-pitch.exe", "{outdir}", "{input}"] }
+] }
+```
+
+- `{input}` は送られた WAV（16 kHz・モノラル）、`{output}` は書き出してほしい MIDI のパス、`{outdir}` は作業フォルダ。
+  `{output}` に書かないツールは、作業フォルダにできた最初の `.mid` を読む。
+- 相対パスは設定ファイルの場所（`cwd` があればそこ）から読む。`"wsl": true` で WSL の中で動かす。
+- 出来た MIDI は秒の音符にして返し、ブラウザで格子に吸着させる。ビブラートで隙間なく細切れになった同じ高さの音は1音へつなぐ（「同じ高さの切れ目をつなぐ」）。
+- Basic Pitch は TensorFlow を引き込み NumPy 2 とぶつかるので、FCPE・CREPE とは別の環境に `pip install basic-pitch "setuptools<81"` で入れる。
+- SOME・GAME・ROSVOT は GitHub から入れるもので、例の `some` は**未確認**（各リポジトリの推論スクリプトの引数に合わせて直す）。
+
+### 中継サーバーの口と安全のための決まり
+
+```
+GET  /version                                → {"engine":"hum2midi","device":"cuda","engines":[{"id","name","kind":"frames|notes"}]}
+POST /transcribe?engine=<id>[&fmin=&fmax=]   本文 WAV（64MB まで）
+     → 音高: {"kind":"frames","hop":0.01,"frames":[[秒, MIDI|null, RMS], ...]}
+     → 音符: {"kind":"notes","notes":[[頭秒, 終わり秒, MIDI], ...]}
+```
+
+- NEUTRINO などと同じ共通部品（`scripts/misc/local-engine-server.ts` の `startLoopbackServer`）: 127.0.0.1 でだけ待ち受け、
+  Host が手元のこのポートでない呼び出し（DNS リバインディング）と、手元以外の Origin（`Origin: null` は `--allow-file-origin` のときだけ）を断る。
+- ブラウザから渡せるのはエンジンの id（一覧と完全一致）・音域の数字・WAV だけ。外部コマンドは設定ファイルの配列をシェルを通さずに動かす。解析は1件ずつ。
+- 音高のモデルは `scripts/misc/hum2midi_worker.py` を常駐させ、起動時に1回だけ読む（2回目からの解析が速い）。ワーカーが落ちたら次の呼び出しで起動し直す。
 
 ## ライブラリとして
 
 ```ts
-import { detectPitch, segmentHum, estimateLatency, humToMML, humToMidi } from "@onjmin/dtm";
+import {
+	detectPitch, segmentHum, estimateLatency,              // 音高 → 格子
+	quantizeHumNotes, estimateLatencyFromOnsets, midiFileToRawNotes, // 音符 → 格子
+	humToMML, humToMidi,
+} from "@onjmin/dtm";
 
-const frames = detectPitch(samples, sampleRate);              // 10ms ごとの音高（YIN）
-const lat = estimateLatency(frames, bpm, startTime);           // 録音の遅れ（秒）の見積もり
+const frames = detectPitch(samples, sampleRate);             // 10ms ごとの音高（YIN）
+const lat = estimateLatency(frames, bpm, startTime);          // 録音の遅れ（秒）の見積もり
 const notes = segmentHum(frames, { bpm, startTime: startTime + lat, grid: 16 });
-const mml = humToMML(notes, { bpm });                          // "@0 t100 v100 o4c8 d8 …;\n#end;"
-const mid = humToMidi(notes, { bpm });                         // Blob（.mid）
+const mml = humToMML(notes, { bpm });                         // "@0 t100 v100 o4c8 d8 …;\n#end;"
+const mid = humToMidi(notes, { bpm });                        // Blob（.mid）
 ```
 
 MML の音価の綴りは `MMLCore.getMMLFromNotes` に任せているので、DAW の書き出しと同じ書式になる
@@ -30,11 +101,13 @@ MML の音価の綴りは `MMLCore.getMMLFromNotes` に任せているので、D
 
 ## 仕組みと限界
 
-- 音高は YIN（16 kHz に間引き、10ms ごと）。前後と 9 半音以上離れた単発のフレームはオクターブ誤りとして直す。
-- 格子の1マスごとに「声があるか（マスの半分以上）」「高さ（マスの後ろ寄り＝しゃくりの後の中央値）」を決め、
+- 音高（YIN・FCPE・CREPE）: 格子の1マスごとに「声があるか（マスの半分以上）」「高さ（マスの後ろ寄り＝しゃくりの後の中央値）」を決め、
   同じ高さが続くマスを1音にする。格子点のまわりで音量が谷から 1.8 倍以上に立ち上がったら、同じ高さでも言い直しとして切る。
-- ビブラートはマスの中央値で消える。しゃくりが次のマスまではみ出した1マスの音は、マスが 100ms 未満か、
+  ビブラートはマスの中央値で消える。しゃくりが次のマスまではみ出した1マスの音は、マスが 100ms 未満か、
   200ms 未満で中の高さが滑っているときだけ次の音へまとめる（E→F→E のような本物の1マスの音は残す）。
-- 遅れは「録音の立ち上がりが8分の格子に一番よく乗るずれ」を ±250ms で探す。ブラウザの出力遅延（`outputLatency`）は先に足してある。
-- 合成の鼻歌（ビブラート・しゃくり・雑音・±20ms の揺れ・遅れ）では BPM 70〜150 で全音一致（`scripts/test/check-hum-transcribe.ts`）。
-  **実際の声での精度は測っていない。** 信号処理だけなので、息の多い声・子音・大きな雑音には弱い。
+- 音符（Basic Pitch など）: 頭は 0.2 マス早めに歌う癖を見込んで、頭と終わりを最寄りの格子点へ丸める。同じマスで始まる音は長い方を残し、次の音の頭で前を切る。
+- 遅れ: 較正の値（または出力の遅れ `outputLatency`）を足してから、立ち上がりが8分の格子に一番よく乗るずれを 8分音符の 0.45 倍（最大 250ms）の幅で探す。
+- 確かめたこと（2026-12-08、このリポジトリのクラウド環境・CPU）: 合成の鼻歌（ビブラート・しゃくり・雑音・±20ms の揺れ・遅れ）で
+  YIN は BPM 70〜150 の各8本（遅れ 0〜100ms・乱数違い）の 40 本すべて全音一致（使い捨ての試験。代表的な場合は `scripts/test/check-hum-transcribe.ts` に入れた）。同じ録音を中継サーバー経由で FCPE・CREPE にかけても全音一致、
+  Basic Pitch は同じ高さの言い直し（付点8分＋16分）を隙間なく出すので1音につながった。ページから録音・ファイル・4エンジン・較正を動かしてエラーなし。
+  **GPU（CUDA）と Windows・WSL での起動、実際の声での精度は確かめていない。**

@@ -19,7 +19,16 @@ loader._load = (request, ...rest) =>
 		? { VoiceBank: class {}, Worldline: class {}, leadInFromEntry: () => 0 }
 		: load(request, ...rest);
 
-const { detectPitch, estimateLatency, humToMidi, humToMML, segmentHum } =
+const {
+	detectPitch,
+	estimateLatency,
+	estimateLatencyFromOnsets,
+	humToMidi,
+	humToMML,
+	midiFileToRawNotes,
+	quantizeHumNotes,
+	segmentHum,
+} =
 	require("../../src/io/hum-transcribe") as typeof import("../../src/io/hum-transcribe");
 const { parseMML } =
 	require("../../src/mml/mml-parser") as typeof import("../../src/mml/mml-parser");
@@ -205,8 +214,121 @@ const REF: Ref[] = [
 	check("音符なしの MML", humToMML([], { bpm: 120 }), "@0 t120 v100;\n#end;");
 }
 
-if (failed > 0) {
-	console.log(`\n${failed} 件失敗`);
-	process.exit(1);
+{
+	// 音符を出すモデルの結果を格子へ（BPM120・16分 = 0.125s、1小節目の頭 = 2.0s）
+	const at = (cell: number) => 2.0 + cell * 0.125;
+	const raw = [
+		{ start: at(0) - 0.02, end: at(2) - 0.04, midi: 60.2 }, // 少し早い頭・息継ぎで早い終わり → 8分
+		{ start: at(2) + 0.03, end: at(4), midi: 61.6 }, // 遅れた頭 → 62
+		{ start: at(4) + 0.01, end: at(4) + 0.03, midi: 70 }, // 20ms の切れ端は捨てる
+		{ start: at(4), end: at(8) + 0.05, midi: 64 },
+		{ start: at(4) + 0.01, end: at(4) + 0.2, midi: 65 }, // 同じマスで短い方は捨てる
+		{ start: at(7), end: at(9), midi: 67 }, // 前の音をここで切る
+		{ start: at(10), end: at(50), midi: 69 }, // 1小節（16マス）で止める
+		{ start: 1.0, end: 1.5, midi: 72 }, // カウントイン中は捨てる
+	];
+	check(
+		"モデルの音符を格子へ",
+		quantizeHumNotes(raw, { bpm: 120, startTime: 2.0 }).map((n) => [
+			n.startStep,
+			n.durationSteps,
+			n.midi,
+		]),
+		[
+			[0, 24, 60],
+			[24, 24, 62],
+			[48, 36, 64],
+			[84, 24, 67],
+			[120, 192, 69],
+		],
+	);
+	check(
+		"8分格子・移調",
+		quantizeHumNotes(raw.slice(0, 2), {
+			bpm: 120,
+			startTime: 2.0,
+			grid: 8,
+			transpose: 12,
+		}).map((n) => [n.startStep, n.durationSteps, n.midi]),
+		[
+			[0, 24, 72],
+			[24, 24, 74],
+		],
+	);
+	// 立ち上がりからの遅れ: 8分(0.25s)ごとに 60ms 遅れて歌った
+	const onsets = Array.from({ length: 12 }, (_, i) => 2.0 + i * 0.25 + 0.06);
+	check(
+		"立ち上がりから遅れを見積もる（60ms ±5ms）",
+		Math.abs(estimateLatencyFromOnsets(onsets, 120, 2.0) - 0.06) <= 0.005,
+		true,
+	);
+	// 探す幅は 8分の 0.45 倍まで（BPM120 なら 112ms）: 200ms 遅れは -50ms に化けるので、較正で埋める前提
+	check(
+		"8分の半分を超える遅れは探さない",
+		Math.abs(
+			estimateLatencyFromOnsets(
+				onsets.map((t) => t + 0.14),
+				120,
+				2.0,
+			),
+		) <= 0.115,
+		true,
+	);
 }
-console.log("\nすべて成功");
+
+{
+	// MIDI の往復: dtm の書き出し → 秒の音符 → 格子 で元に戻る
+	const notes = [
+		{ startStep: 0, durationSteps: 24, midi: 60 },
+		{ startStep: 24, durationSteps: 12, midi: 62 },
+		{ startStep: 48, durationSteps: 96, midi: 67 },
+	];
+	const blob = humToMidi(notes, { bpm: 150 });
+	blob.arrayBuffer().then((buf) => {
+		const raw = midiFileToRawNotes(new Uint8Array(buf));
+		const sec = 60 / 150 / 48;
+		check(
+			"MIDI を秒で読む（BPM150）",
+			raw.map((n) => [
+				+(n.start / sec).toFixed(3),
+				+(n.end / sec).toFixed(3),
+				n.midi,
+			]),
+			[
+				[0, 24, 60],
+				[24, 36, 62],
+				[48, 144, 67],
+			],
+		);
+		check(
+			"MIDI → 格子で元に戻る",
+			quantizeHumNotes(raw, { bpm: 150, startTime: 0 }).map((n) => [
+				n.startStep,
+				n.durationSteps,
+				n.midi,
+			]),
+			notes.map((n) => [n.startStep, n.durationSteps, n.midi]),
+		);
+		check(
+			"MIDI でないものは失敗",
+			(() => {
+				try {
+					midiFileToRawNotes(new Uint8Array([1, 2, 3]));
+					return false;
+				} catch {
+					return true;
+				}
+			})(),
+			true,
+		);
+		finish();
+	});
+}
+
+const finish = (): void => {
+	if (failed > 0) {
+		console.log(`\n${failed} 件失敗`);
+		process.exit(1);
+	}
+	console.log("\nすべて成功");
+};

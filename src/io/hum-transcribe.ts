@@ -24,6 +24,9 @@ import {
 	PITCH_RANGE_START,
 } from "../types";
 import { exportMIDI } from "./midi-io";
+import type { RawHumNote } from "./midi-notes";
+
+export { midiFileToRawNotes, type RawHumNote } from "./midi-notes";
 
 /** 1拍のステップ数（dtm 共通）。 */
 const STEPS_PER_BEAT = 48;
@@ -355,16 +358,8 @@ export const segmentHum = (
 	}));
 };
 
-/**
- * 録音の音量の立ち上がりと格子（8分）のずれから、遅延（秒）を推定する。
- * 正の値は「録音が遅れている」＝ startTime にその分を足すと合う。
- */
-export const estimateLatency = (
-	frames: PitchFrame[],
-	bpm: number,
-	startTime: number,
-	range = 0.25,
-): number => {
+/** 声の立ち上がり（音量が直前の 2.2 倍以上に上がった、声のあるフレーム）の時刻。80ms 以内は1つにまとめる。 */
+export const detectOnsets = (frames: PitchFrame[]): number[] => {
 	const onsets: number[] = [];
 	for (let i = 3; i < frames.length; i++) {
 		const before = Math.min(frames[i - 3].rms, frames[i - 2].rms);
@@ -380,14 +375,31 @@ export const estimateLatency = (
 				onsets.push(frames[i].time);
 		}
 	}
-	const onsetsAfter = onsets.filter((t) => t > startTime - range);
-	if (onsetsAfter.length < 3) return 0;
+	return onsets;
+};
+
+/**
+ * 立ち上がりの時刻と格子（8分）のずれから、遅れ（秒）を見積もる。
+ * 正の値は「録音が遅れている」＝ startTime にその分を足すと合う。
+ *
+ * 探す幅は既定で 8分音符の 0.45 倍（最大 250ms）まで。それより広いと、まるまる 8分ずれた所でも
+ * 同じだけよく乗ってしまい区別できない。大きな遅れ（Bluetooth のイヤホンなど）は先に較正で埋めておく。
+ */
+export const estimateLatencyFromOnsets = (
+	onsets: number[],
+	bpm: number,
+	startTime: number,
+	range?: number,
+): number => {
 	const period = 60 / bpm / 2;
+	const r = range ?? Math.min(0.25, period * 0.45);
+	const after = onsets.filter((t) => t > startTime - r);
+	if (after.length < 3) return 0;
 	let best = 0;
 	let bestScore = Number.NEGATIVE_INFINITY;
-	for (let off = -range; off <= range + 1e-9; off += 0.005) {
+	for (let off = -r; off <= r + 1e-9; off += 0.005) {
 		let score = 0;
-		for (const t of onsetsAfter) {
+		for (const t of after) {
 			const ph = (t - startTime - off) / period;
 			const dist = (ph - Math.round(ph)) * period;
 			score += Math.exp(-(dist * dist) / (2 * 0.025 * 0.025));
@@ -400,6 +412,95 @@ export const estimateLatency = (
 		}
 	}
 	return Math.round(best * 1000) / 1000;
+};
+
+/** 音高フレームから遅れを見積もる（{@link detectOnsets} → {@link estimateLatencyFromOnsets}）。 */
+export const estimateLatency = (
+	frames: PitchFrame[],
+	bpm: number,
+	startTime: number,
+	range?: number,
+): number =>
+	estimateLatencyFromOnsets(detectOnsets(frames), bpm, startTime, range);
+
+export type QuantizeNotesOptions = {
+	bpm: number;
+	/** 1小節目の頭が録音の何秒目か（遅れの補正込み）。 */
+	startTime: number;
+	/** 格子（1小節を何分割するか）。既定 16 */
+	grid?: number;
+	/** 1小節の拍数。既定 4 */
+	beatsPerBar?: number;
+	/** 移調（半音）。既定 0 */
+	transpose?: number;
+	/** これ（マスに対する比）より短い音は捨てる。既定 0.35 */
+	minLength?: number;
+	/**
+	 * 同じ高さで隙間がこれ（秒）以下の音をつなぐ。既定 0.03。0 でつながない。
+	 * Basic Pitch などはビブラートで1音を隙間なく細切れにするので、それを1音へ戻す
+	 * （言い直しは息継ぎの隙間が空くので残る）。
+	 */
+	joinGap?: number;
+};
+
+/**
+ * モデルが出した音符を格子に吸着させ、単旋律にする。
+ *
+ * 同じ高さで隙間の無い細切れをつないでから（joinGap）、頭と終わりをそれぞれ最寄りの格子点へ丸め（頭は 0.2 マス早めに歌う癖を見込む）、
+ * 長さが 0 マスになったものは1マスにする。同じマスで始まる音は長い方を残し、
+ * 次の音の頭で前の音を切る。1音は最長1小節。
+ */
+export const quantizeHumNotes = (
+	raw: RawHumNote[],
+	options: QuantizeNotesOptions,
+): HumNote[] => {
+	const grid = options.grid ?? 16;
+	const beatsPerBar = options.beatsPerBar ?? 4;
+	const transpose = options.transpose ?? 0;
+	const minLength = options.minLength ?? 0.35;
+	const stepsPerBar = STEPS_PER_BEAT * beatsPerBar;
+	const cellSteps = DEFAULT_STEPS_PER_BAR / grid;
+	const cellSec = cellSteps * (60 / options.bpm / STEPS_PER_BEAT);
+	const maxCells = Math.max(1, Math.floor(stepsPerBar / cellSteps));
+
+	const joinGap = options.joinGap ?? 0.03;
+	const joined: RawHumNote[] = [];
+	for (const n of [...raw].sort((a, b) => a.start - b.start)) {
+		const last = joined[joined.length - 1];
+		if (
+			last &&
+			joinGap > 0 &&
+			Math.round(last.midi) === Math.round(n.midi) &&
+			n.start - last.end <= joinGap &&
+			n.start >= last.start
+		) {
+			last.end = Math.max(last.end, n.end);
+			continue;
+		}
+		joined.push({ ...n });
+	}
+
+	type Q = { start: number; len: number; midi: number; dur: number };
+	const byStart = new Map<number, Q>();
+	for (const n of joined) {
+		const dur = n.end - n.start;
+		if (!(dur >= minLength * cellSec)) continue;
+		const a = Math.round((n.start - options.startTime) / cellSec + EARLY);
+		const b = Math.round((n.end - options.startTime) / cellSec);
+		if (a < 0) continue;
+		const len = Math.min(maxCells, Math.max(1, b - a));
+		const q: Q = { start: a, len, midi: Math.round(n.midi) + transpose, dur };
+		const prev = byStart.get(a);
+		if (!prev || prev.dur < dur) byStart.set(a, q);
+	}
+	const qs = [...byStart.values()].sort((x, y) => x.start - y.start);
+	for (let i = 0; i + 1 < qs.length; i++)
+		qs[i].len = Math.min(qs[i].len, qs[i + 1].start - qs[i].start);
+	return qs.map((q) => ({
+		startStep: q.start * cellSteps,
+		durationSteps: q.len * cellSteps,
+		midi: q.midi,
+	}));
 };
 
 const toNotes = (notes: HumNote[]): Note[] =>

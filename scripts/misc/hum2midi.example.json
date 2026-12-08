@@ -1,0 +1,17 @@
+{
+	"engines": [
+		{
+			"id": "basic_pitch",
+			"name": "Basic Pitch",
+			"note": "リポジトリ直下に hum2midi.local.json として写して使う。pip install basic-pitch \"setuptools<81\" した別の環境。{outdir} に <名前>_basic_pitch.mid を書く",
+			"cmd": ["tmp/hum2midi/bp-venv/Scripts/basic-pitch.exe", "{outdir}", "{input}"]
+		},
+		{
+			"id": "some",
+			"name": "SOME",
+			"note": "未確認の例。openvpi/SOME を tmp/hum2midi/SOME に置き、重みを ckpt/ に入れる。手元の版の infer.py の引数に合わせて直す",
+			"cmd": [".venv/Scripts/python.exe", "infer.py", "--model", "ckpt/model.ckpt", "--wav", "{input}", "--midi", "{output}"],
+			"cwd": "tmp/hum2midi/SOME"
+		}
+	]
+}
