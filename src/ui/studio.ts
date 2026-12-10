@@ -2280,50 +2280,131 @@ export const createDtmStudio = async (
 
 	// ── WAV書き出し用の録音タップ ──
 	// fadeGain（マスタバス最終段＝リバーブ/ディレイ/グルーコンプ/安全リミッター/フェード
-	// すべて適用済み）から ScriptProcessorNode で生PCMを取り出す。実際の再生と全く同じ
-	// 経路を通った音をそのまま記録するので、書き出し専用の別ミックス経路を持たずに済む。
+	// すべて適用済み）から生PCMを取り出す。実際の再生と全く同じ経路を通った音を
+	// そのまま記録するので、書き出し専用の別ミックス経路を持たずに済む。
 	// 代わりに「等速（曲の長さ分だけ実時間がかかる）」書き出しになるトレードオフがある。
+	//
+	// 取り出しは AudioWorklet（音声スレッド）で行う。ScriptProcessorNode はメインスレッドで
+	// 受け取るので、画面の描画などで詰まると 128 サンプル単位で取りこぼし、録った音に
+	// 段差（プツッという音）が入る。使えない環境でだけ ScriptProcessorNode に落とす。
+	const WAV_TAP_NAME = "dtm-wav-tap";
+	const WAV_TAP_SOURCE = `registerProcessor(${JSON.stringify(WAV_TAP_NAME)}, class extends AudioWorkletProcessor {
+	constructor() {
+		super();
+		this.n = 0;
+		this.l = new Float32Array(4096);
+		this.r = new Float32Array(4096);
+		this.on = true;
+		this.port.onmessage = () => { this.flush(); this.on = false; this.port.postMessage(null); };
+	}
+	flush() {
+		if (this.n > 0) this.port.postMessage([this.l.slice(0, this.n), this.r.slice(0, this.n)]);
+		this.n = 0;
+	}
+	process(inputs) {
+		if (!this.on) return false;
+		const i = inputs[0];
+		// 入力が無音だとチャンネルが 0 本で来る。そこを飛ばすと時刻がずれるので 0 で埋める
+		const len = i && i[0] ? i[0].length : 128;
+		if (this.n + len > this.l.length) this.flush();
+		if (i && i[0]) {
+			this.l.set(i[0], this.n);
+			this.r.set(i[1] || i[0], this.n);
+		} else {
+			this.l.fill(0, this.n, this.n + len);
+			this.r.fill(0, this.n, this.n + len);
+		}
+		this.n += len;
+		return true;
+	}
+});`;
+	let wavTapWorkletReady = false;
+	if (audioCtx.audioWorklet) {
+		const url = URL.createObjectURL(
+			new Blob([WAV_TAP_SOURCE], { type: "text/javascript" }),
+		);
+		audioCtx.audioWorklet
+			.addModule(url)
+			.then(() => {
+				wavTapWorkletReady = true;
+			})
+			.catch(() => {})
+			.finally(() => URL.revokeObjectURL(url));
+	}
+
 	let wavTap: {
-		processor: ScriptProcessorNode;
+		node: AudioWorkletNode | ScriptProcessorNode;
 		silentSink: GainNode;
 		chunksL: Float32Array[];
 		chunksR: Float32Array[];
+		/** 音声スレッドに残っている分を受け取り切る（AudioWorklet のときだけ） */
+		drain: (() => Promise<void>) | null;
 	} | null = null;
 
 	const startWavRecording = (): void => {
 		if (wavTap) return;
-		const bufferSize = 4096;
-		const processor = audioCtx.createScriptProcessor(bufferSize, 2, 2);
 		const chunksL: Float32Array[] = [];
 		const chunksR: Float32Array[] = [];
-		processor.onaudioprocess = (e) => {
-			chunksL.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-			chunksR.push(
-				new Float32Array(
-					e.inputBuffer.getChannelData(
-						e.inputBuffer.numberOfChannels > 1 ? 1 : 0,
+		let node: AudioWorkletNode | ScriptProcessorNode;
+		let drain: (() => Promise<void>) | null = null;
+		if (wavTapWorkletReady) {
+			const tap = new AudioWorkletNode(audioCtx, WAV_TAP_NAME, {
+				numberOfInputs: 1,
+				numberOfOutputs: 1,
+				channelCount: 2,
+				channelCountMode: "explicit",
+				outputChannelCount: [2],
+			});
+			let done: (() => void) | null = null;
+			tap.port.onmessage = (
+				e: MessageEvent<[Float32Array, Float32Array] | null>,
+			) => {
+				if (e.data === null) done?.();
+				else {
+					chunksL.push(e.data[0]);
+					chunksR.push(e.data[1]);
+				}
+			};
+			drain = () =>
+				new Promise<void>((resolve) => {
+					done = resolve;
+					tap.port.postMessage(null);
+					setTimeout(resolve, 1000); // 音声スレッドが止まっていても待ち続けない
+				});
+			node = tap;
+		} else {
+			const processor = audioCtx.createScriptProcessor(4096, 2, 2);
+			processor.onaudioprocess = (e) => {
+				chunksL.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+				chunksR.push(
+					new Float32Array(
+						e.inputBuffer.getChannelData(
+							e.inputBuffer.numberOfChannels > 1 ? 1 : 0,
+						),
 					),
-				),
-			);
-		};
-		// ScriptProcessorNode はグラフ上で destination まで繋がっていないと
-		// onaudioprocess が発火しないブラウザがあるため、無音ゲイン経由で destination へ流す
-		// （fadeGain→destination の本来の音声出力を二重化しないよう gain=0 にする）。
+				);
+			};
+			node = processor;
+		}
+		// 録音タップはグラフ上で destination まで繋がっていないと処理が回らないため、
+		// 無音ゲイン経由で destination へ流す（fadeGain→destination の本来の音声出力を
+		// 二重化しないよう gain=0 にする）。
 		const silentSink = audioCtx.createGain();
 		silentSink.gain.value = 0;
-		fadeGain.connect(processor);
-		processor.connect(silentSink);
+		fadeGain.connect(node);
+		node.connect(silentSink);
 		silentSink.connect(audioCtx.destination);
-		wavTap = { processor, silentSink, chunksL, chunksR };
+		wavTap = { node, silentSink, chunksL, chunksR, drain };
 	};
 
 	const stopWavRecording = async (): Promise<Blob> => {
 		if (!wavTap) throw new Error("[dtm] startWavRecording が呼ばれていません");
-		const { processor, silentSink, chunksL, chunksR } = wavTap;
-		fadeGain.disconnect(processor);
-		processor.disconnect(silentSink);
-		silentSink.disconnect(audioCtx.destination);
+		const { node, silentSink, chunksL, chunksR, drain } = wavTap;
 		wavTap = null;
+		await drain?.();
+		fadeGain.disconnect(node);
+		node.disconnect(silentSink);
+		silentSink.disconnect(audioCtx.destination);
 		const left = concatFloat32(chunksL);
 		const right = concatFloat32(chunksR);
 		return encodeWavPCM16([left, right], audioCtx.sampleRate);

@@ -115,6 +115,15 @@ python scripts/speech-melody/build_example.py song1 --lines scratch/my_lines.py 
 
 録音には `rec/dist-rec/`（`make-dist-rec.mjs` が作る dist の写し）を使う。先読みを 0.5→3 秒、割り込み判定を 0.5→5 秒に書き換えてあり、ページが裏に回ってタイマーが1秒に間引かれても途切れない。src の既定は変えていない。`src/audio/sequencer.ts` の該当行が変わると make-dist-rec.mjs が止まるので、PATCHES を直す。
 
+録った wav は、混ぜる前に 1 本ずつ取りこぼしの検査に通す。NG なら録り直す。
+
+```bash
+python -B scripts/speech-melody/rec/check_rec_blocks.py voice.wav            # 段差がブロックの境目に乗っていないか
+python -B scripts/speech-melody/rec/check_rec_blocks.py voice.wav --bpm 142 --cue 0   # 小節頭の合図を左に入れた録音
+```
+
+録音の取り出しは音声スレッド（AudioWorklet）で行う。前の方式（ScriptProcessorNode）は画面と同じスレッドで受け取るので、128 サンプル単位で取りこぼし、母音の途中に段差が入ってプツッと鳴った（90 小節のうち 32 小節）。`src/ui/studio.ts` を直したあとは `pnpm build` と `make-dist-rec.mjs` をやり直す。古い dist-rec のままだと前の方式で録れる。
+
 ## 6. mix
 
 ```bash
@@ -237,3 +246,4 @@ python scripts/speech-melody/shelf_build.py
 | shelf_build.py, shelf_template.html | 聴き返しページ |
 | rec/server.mjs, rec/rec.html | 録音ページと手元用サーバー |
 | rec/make-dist-rec.mjs | 録音用の dist の写しを作るパッチ |
+| rec/check_rec_blocks.py | 録った wav に音声ブロックの取りこぼし（プツッという段差）が無いかの検査 |
