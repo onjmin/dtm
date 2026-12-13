@@ -2,7 +2,8 @@
 
 場所はリポジトリ直下の .env か環境変数で変える（別PCで再開するときはここだけ合わせる）。
   SPEECH_MATERIAL_DIR  素材のフォルダ（既定 D:/音MAD素材）
-  OTOMAD_WORK          作業フォルダ。素材の写し・キャッシュ・書き出した曲（既定 scratch/speech-melody、gitignore）
+  OTOMAD_WORK          作業フォルダ。素材の写し・キャッシュ・途中の音と絵（既定 scratch/speech-melody、gitignore）
+  OTOMAD_OUT           成果物（動画・mp3・ステム）の置き場。中は作品IDごと（既定 tmp/otomad、gitignore）
   SPEECH_PYLIB         pip --target で別に入れた外部ライブラリ（既定 <作業フォルダ>/pylib）
   OTOMAD_AI_DIR        エージェントが集めた素材の置き場（既定 <素材フォルダ>/AI）。中はジャンルごと（淫夢/・クッキー☆/・エア本/・その他/）
   OTOMAD_DOCS          知識（所有者の基準・技・型・測定）と作品台帳の置き場。このリポの外に置く（既定なし）
@@ -29,6 +30,7 @@ def _env(key):
 
 MATERIAL = Path(_env("SPEECH_MATERIAL_DIR") or "D:/音MAD素材")
 WORK = Path(_env("OTOMAD_WORK") or REPO / "scratch" / "speech-melody")
+OUT = Path(_env("OTOMAD_OUT") or REPO / "tmp" / "otomad")
 PYLIB = Path(_env("SPEECH_PYLIB") or WORK / "pylib")
 # 所有者が手で置いた素材（MATERIAL 直下の 淫夢/・クッキー☆/ など）と混ぜないよう、エージェントが集めた物はこの下だけに書く
 AI = Path(_env("OTOMAD_AI_DIR") or MATERIAL / "AI")

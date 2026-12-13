@@ -16,6 +16,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve()
 ROOT = next(p for p in HERE.parents if p.name == "dtm")
 sys.path.insert(0, str(HERE.parents[1] / "lib"))
+import paths  # noqa: E402
 
 import torch  # noqa: E402
 from PIL import Image as PImage  # noqa: E402
@@ -26,7 +27,7 @@ from mograph import fx  # noqa: E402
 from mograph import texture as TX  # noqa: E402
 from mograph import transitions as TR  # noqa: E402
 
-OUT = ROOT / "tmp/otomad/_mograph_check"
+OUT = paths.OUT / "_mograph_check"
 
 
 def thumb(img, w=320):
