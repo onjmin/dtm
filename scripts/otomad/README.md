@@ -15,6 +15,7 @@ scripts/otomad/
     pitch_snap.py  モーラごとの音を音階へ寄せる補正（samson_build から）
     voice_inst.py  声のシンセ・音節の粒・子音の打楽器（samson_2go_build から）、1トラック1切り抜きの Role
     role_fx.py     役ごとの切り抜きの探し方（pick_cut）と加工の型（TRACK_FX）。人の rpp の実測から
+    mograph/       MV の動きの部品（層・カメラ・ブレ・効果・字の出方・切り替え・部品の人形・絵コンテの検査）。使い方は OTOMAD_DOCS/techniques/mograph-mv.md
   songs/      曲の系統ごと。作品ごとの台本と組み立て（build・video）。git 管理外で手元だけにある
               （メモ notes-*.md は OTOMAD_DOCS/works/ へ移す。使い回す部品は lib/ へ出す）
     inmu/       淫夢の試作（inmu_v3 は lib の部品を曲の SECTIONS・SIX で呼ぶ窓口で、多くの曲が読む）
@@ -27,7 +28,7 @@ scripts/otomad/
     kaisen/     既存曲のカバー（海鮮リスペクト）
     hijikata/   既存曲のカバー（picotune の MIDI をサウンドフォントで鳴らす。ネイティブフェイス × 変態糞土方）
     kary/ cpr/ eahon/
-  analysis/   参考の曲・動画の測定（切り替え・明るさ・音量・拍・文字起こし）
+  analysis/   参考の曲・動画の測定（切り替え・明るさ・音量・拍・文字起こし）。frame_sheet は手本と自作をコマで並べる
   tools/      聴き返しの棚・動画を見返す棚（video_shelf）・録音の時刻合わせ・書き出し補助・3D モデルの描き出し（model_view）・Suno の歌への字幕合わせ（suno_subs）
 ```
 
