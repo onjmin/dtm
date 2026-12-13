@@ -131,6 +131,27 @@ def rebuild_edts(b, notes):
     return b[:i] + editor_data(b"ETRS", new_etrs) + b[i + 8 + etrs_size :]
 
 
+# song["singer"] に書ける名前 → VOCALOID4 の声ライブラリの番号（レジストリ VOCALOID4\\DATABASE*）
+SINGERS = {
+    "MIKU_V4X_Solid_EVEC": "BKGHF6Y5PHTN4KD6",
+    "MIKU_V4X_Original_EVEC": "BCNFCY43LB2LZCD4",
+    "MIKU_V4X_Soft_EVEC": "BFPL93T7GE3RWFC9",
+    "MIKU_V4X_Sweet": "BDGE8ZB2FCTKTDBA",
+    "MIKU_V4X_Dark": "BHNME578NG2S3HD8",
+    "MIKU_V4_English": "BMLTD846MLYP2MEK",  # ph は英語の発音記号（eng_ph.py）
+}
+_TEMPLATE_SINGER = "MIKU_V4X_Solid_EVEC"
+
+
+def set_singer(proj, name):
+    """PROJ の歌手（名前2つ＋番号）を差し替える。"""
+    old, new = _TEMPLATE_SINGER, name
+    # 名前の後ろの2バイト目が言語（0=日本語、1=英語）。0 のままだと英語の発音記号が無音になる（実測）
+    lang = bytes([0, 1 if name.endswith("_English") else 0])
+    proj = proj.replace(pstr(old) + pstr(old) + b"\x00\x00", pstr(new) + pstr(new) + lang)
+    return proj.replace(pstr(SINGERS[old]), pstr(SINGERS[new]), 1)
+
+
 def build(template, song):
     """song = {"bpm": 120, "notes": [{"tick", "dur", "midi", "lyric", "ph"}]}（480 tick/四分音符、4/4 固定）"""
     ver, chunks = r.chunks(template[template.find(b"PPSF") :])
@@ -159,6 +180,8 @@ def build(template, song):
             data = rebuild_clps(data, len(notes), tempo_idx, meter_idx, end_tick, param_idx)
         elif tag == b"EDTS":
             data = rebuild_edts(data, notes)
+        elif tag == b"PROJ" and song.get("singer"):
+            data = set_singer(data, song["singer"])
         out += tag + struct.pack("<I", len(data)) + data
     body = struct.pack("<H", len(ver)) + ver + out
     return b"PPSF" + struct.pack("<I", len(body)) + body

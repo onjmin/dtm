@@ -77,5 +77,8 @@ def phoneme(lyric, prev_ph=None):
     if k == "ー":
         if not prev_ph:
             raise KeyError("ー needs a previous note")
-        return _VOWEL[prev_ph.split()[-1].rstrip("'")]
+        last = prev_ph.split()[-1].rstrip("'")
+        if last in ("N\\", "n", "m", "N", "J"):  # 「ん」の後の「ー」は「ん」のまま伸ばす
+            return prev_ph.split()[-1]
+        return _VOWEL[last]
     return TABLE[k]

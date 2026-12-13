@@ -187,6 +187,8 @@ def tune(song, seed=1, amt=None, style="yuhi"):
             n.setdefault("bend_dep", 0 if first or A["early"] else 8)  # 移りを PIT で描く型ではエンジンの曲げを切る
             n.setdefault("decay", 40 if dur_ms > 500 else 50)
             n.setdefault("accent", 60 if t0 % (TPQ * 4) == 0 else 50)
+            if n.get("pit_adj"):  # 書き出しを測って足す直し（半音）。短い音で高さに着かない分を前もって足す
+                add(pit, t0, t1, lambda t, v=n["pit_adj"]: v)
 
             # --- PIT: 句頭はしゃくる。音の移りは手本（夕日坂の調声版）の形: 上は遅れて着き、下は前の音の終わりで先に動く ---
             if first:
