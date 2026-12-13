@@ -1,6 +1,6 @@
 """字: 書体の一覧・字ごとの出方（ぼけて晴れる・弾む・落ちる・叩きつける…）・塗り（網点・押し出し・ネオン・グラデーション）・縦書き。
 
-  Text("恋符", font="mincho_heavy", size=260, pos=(600, 500), times=[t0, t0 + .1], enter="blur", style=Style(fill=(1, .3, .6)))
+  Text("自由研究", font="mincho_heavy", size=260, pos=(600, 500), times=[t0, t0 + .1], enter="blur", style=Style(fill=(1, .3, .6)))
 
 字は 1 字ずつ層になり、times（字ごとの出る時刻）か start＋stagger で出る。字の並び全体は Group なので、
 まとめて動かす（pos・scale・rot を Track に）こともできる。書体は語ごとに選ぶ（1 本の MV で何種も使う）。
