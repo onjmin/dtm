@@ -22,6 +22,7 @@ GitHub Pages の公開物（typedoc と `demo/`）は CI が `docs/` を作り�
 - [accomp-compose.md](design/accomp-compose.md) — 伴奏主体モード（`composeAccomp`）の設計
 - [accomp-style-engine.md](design/accomp-style-engine.md) — 伴奏主体モードのスタイルエンジンの設計
 - [lyric-design.md](design/lyric-design.md) — 自動作曲の歌詞の設計
+- [kaiwai-homage-line.md](design/kaiwai-homage-line.md) — 界隈曲のオマージュの線（1曲に戻れないこと、引用の扱い、渡す前の確認）
 - [dataset-provenance.md](design/dataset-provenance.md) — 素材の出どころ台帳（`pnpm version` が版を書き込む）
 
 ## guide/
