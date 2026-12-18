@@ -44,6 +44,7 @@ GitHub Pages の公開物（typedoc と `demo/`）は CI が `docs/` を作り�
 ## research/
 
 - [kaiwai-lineages.md](research/kaiwai-lineages.md) — 界隈曲の流派（海鮮・2号兄貴・Speder2）の実測
+- [kaiwai-asagiiro-notes.md](research/kaiwai-asagiiro-notes.md) — 界隈曲の外部の調べ（テンポ・使用音源・ハモり・コード表示の配色。あさぎ色25号さんの note、2026-12-18）
 - [game-bgm-toby-fox.md](research/game-bgm-toby-fox.md) — ゲームBGM: Toby Fox の戦闘曲の実測（2026-10-17）
 - [transcription-eval.md](research/transcription-eval.md) — 自動採譜（耳コピ）の評価実験（2026-09-30）
 - [singing-engines.md](research/singing-engines.md) — 歌声エンジンの調べ物（VOICEVOX・AI-MGRoid、2026-10-31）
