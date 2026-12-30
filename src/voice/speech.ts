@@ -15,7 +15,6 @@
  * 必要なアセット（約 45MB。Cache API に保存され 2 回目以降はネットワークを使わない）:
  *   - `utautts.wasm` + `wasm_exec.js` … UtauTTS プランナー（Go）
  *   - `jpreprocess_wasm/` + `naist-jdic/*.gz` … OpenJTalk 互換の読み解析と辞書
- *   - `frame-intonation-v8.json` … TCN イントネーションモデル（HTS 整列失敗時の保険）
  *   - `hts/tohoku-f01-neutral.htsvoice` … HTS 音声モデル（音素長と F0 だけを移植する）
  */
 
@@ -23,7 +22,6 @@ import {
 	alignHtsProsody,
 	fetchAsset,
 	fetchAssetBytes,
-	fetchAssetText,
 	type HtsProsody,
 	type HtsProsodyFrames,
 	initJpreprocessDictionary,
@@ -334,11 +332,6 @@ export const createSpeechPlanner = (
 			await UtauTTSAdapter.initializeWasm(joinUrl(baseUrl, "utautts.wasm"), {
 				fetch: fetchWithProgress,
 			});
-			UtauTTSAdapter.setModel(
-				await fetchAssetText(joinUrl(baseUrl, "frame-intonation-v8.json"), {
-					onProgress,
-				}),
-			);
 		})();
 		const htsVoiceReady = fetchAssetBytes(
 			joinUrl(baseUrl, htsVoicePath("neutral")),
@@ -418,7 +411,7 @@ export const createSpeechPlanner = (
 			throw new Error(`no readable morae in "${text}"`);
 		}
 		// 韻律は HTS 音声モデルの音素長と F0 を移植する（アクセントの起伏が大きい）。
-		// モーラに整列できない文だけ UtauTTS の TCN モデルに任せる。
+		// モーラに整列できない文は抑揚の無い読みになる。
 		const fromFrames = (frames: HtsProsodyFrames): HtsProsody | null => {
 			const aligned = alignHtsProsody(frames, features, {
 				...styleAlignOptions(style),
