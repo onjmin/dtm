@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>のりしろ ビジュアライザー</title>
+<meta name="claude:search" content="曲に合わせて動く白黒のピアノロール型ビジュアライザー。再生線の左に絵、右に五度圏の輪と音の強さの渦、下に周波数の山並み・鍵盤・音量・左右の広がりを表示する。再生・早送り・全画面のほか、自分の MIDI と音声と絵を入れて同じ画面で再生できる。MIDI visualizer, piano roll, circle of fifths, spectrum, goniometer.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+1:wght@300;500&family=M+PLUS+1+Code:wght@400&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#161616);--ink:light-dark(#222,#eee);--mid:light-dark(#666,#aaa);--line:light-dark(#ccc,#444)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:300 16px/1.6 "M PLUS 1","Yu Gothic UI",sans-serif;overflow-x:clip}
+main{max-width:1500px;margin:0 auto}
+canvas{display:block;width:100%;aspect-ratio:16/9;background:#fff;cursor:pointer}
+#stage:fullscreen{background:#fff;display:grid;place-content:center}#stage:fullscreen canvas{width:min(100vw,177.78vh)}
+.bar{display:flex;gap:12px;align-items:center;padding:12px 16px}
+button,label.f{font:500 15px/1 inherit;font-family:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:4px;min-height:44px;padding:0 16px;cursor:pointer;display:inline-flex;align-items:center}
+button:hover,label.f:hover{border-color:var(--ink)}:focus-visible,label.f:focus-within{outline:2px solid var(--ink);outline-offset:2px}
+#seek{flex:1;accent-color:var(--ink);height:44px}#time{font:400 14px "M PLUS 1 Code",monospace;color:var(--mid);white-space:nowrap}
+section{padding:12px 16px 40px}h2{font-size:20px;font-weight:500;margin:0 0 4px}p{margin:0 0 12px;max-width:60ch;color:var(--mid)}
+.row{display:flex;flex-wrap:wrap;gap:12px}label.f input{position:absolute;opacity:0;width:1px;height:1px}
+a{color:inherit}
+</style></head><body><main>
+<div id="stage"><canvas id="cv" width="1920" height="1080" role="img" aria-label="曲に合わせて動くピアノロール、五度圏の輪、周波数の山並み"></canvas></div>
+<div class="bar"><button id="play">再生</button><input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="再生位置"><span id="time">0:00</span><button id="full">全画面</button></div>
+<section><h2>自分の曲を入れる</h2><p id="msg" role="status">MIDI と音声（mp3・wav）を選ぶと、同じ画面で再生します。絵は再生線の左に立ちます。選んだファイルはこのブラウザの中だけで使います。</p>
+<div class="row"><label class="f">MIDI を選ぶ<input id="fm" type="file" accept=".mid,.midi"></label><label class="f">音声を選ぶ<input id="fa" type="file" accept="audio/*"></label><label class="f">絵を選ぶ<input id="fi" type="file" accept="image/*"></label></div>
+<p style="margin-top:20px">画面の形は、<a href="https://x.com/DingerBox/status/2124392555999863280">ディンガーさんが配布しているビジュアライザー</a>を手本に、見た目から一から書き直したものです。</p></section>
+</main><audio id="au" preload="auto"></audio>
+<script src="viz.js"></script></body></html>

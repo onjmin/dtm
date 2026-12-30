@@ -105,6 +105,19 @@ python -I scripts/otomad/tools/suno_subs/subs_video.py thumb.jpg song.mp3 subs.t
 - mp3 を差し替えたら書き起こしからやり直す。Suno は版ごとにイントロ・間奏・繰り返しが変わる。
 - 作例は手元の `scratch/kiriko-uwasa/`（`build.py` が 3 つの歌詞を、`plan.json` が区間を持つ）。
 
+## MIDI と音声からビジュアライザー動画を作る（tools/visualizer/）
+
+白黒のピアノロール＋五度圏の輪＋周波数の山並みの画面。画面は時刻だけで決まるので、ブラウザでの再生と mp4 の書き出しで同じ絵が出る。
+
+```bash
+node scripts/otomad/tools/visualizer/render.mjs <曲のフォルダ> <出力.mp4>              # 全編（60コマ/秒、4並列）
+node scripts/otomad/tools/visualizer/render.mjs <曲のフォルダ> <出力フォルダ> --stills 8,60.5
+node scripts/otomad/tools/visualizer/render.mjs <曲のフォルダ> --serve                 # ブラウザで見る
+```
+
+- 曲のフォルダには MIDI・mp3 と `song.json` を置く: `{"title":"題","midi":"a.mid","audio":"a.mp3","fig":{"src":"絵.png","cut":0.93,"w":335,"y":180}}`。`fig` は再生線の左に立つ絵で、省ける（`cut` = 絵の幅のどこを再生線に合わせるか、`w` = 幅、`y` = 上端）。
+- MIDI と音声は頭をそろえておく。太鼓（10ch）はロールに出さない。
+
 ## 作った動画を見返す（tools/video_shelf.py）
 
 作曲の棚（`tmp/songs/index.html`）・台詞作曲の棚（`shelf/index.html`）と同じ形（左に一覧、右に詳細）で、BB劇場・音MAD の動画を見返すページを作る。
