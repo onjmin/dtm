@@ -4,18 +4,19 @@
  * 歌詞の `「…」`（{@link file://./lyrics.ts} の `kind: "speak"`）は、歌唱の
  * 「1文字＝1ノート」とは別の経路で音になる:
  *
- *   本文 → jpreprocess（読み・アクセント・ポーズ）→ HTS 音声モデル（モーラ長・F0）
+ *   本文 → jpreprocess（読み・アクセント・ポーズ）→ kome-tts（モーラ長・F0。感情つきは HTS）
  *        → UtauTTS プランナー（ユニット選択・配置・F0 曲線）→ worldline（合成）
  *
  * このファイルは最後の合成を除く**計画まで**を担う。計画は Wasm（Go）と
  * jpreprocess（Rust）をメインスレッドで動かす（koe のデモと同じ構成。合成と違い
- * 1文あたり数十 ms なので UI を塞がない）。合成そのものは音源 PCM と WORLD を持つ
+ * 1文あたり 0.1〜0.3 秒なので UI を塞がない）。合成そのものは音源 PCM と WORLD を持つ
  * バックエンド（voice-worker / ローカル）が計画を受け取って行う。
  *
  * 必要なアセット（約 45MB。Cache API に保存され 2 回目以降はネットワークを使わない）:
  *   - `utautts.wasm` + `wasm_exec.js` … UtauTTS プランナー（Go）
  *   - `jpreprocess_wasm/` + `naist-jdic/*.gz` … OpenJTalk 互換の読み解析と辞書
- *   - `hts/tohoku-f01-neutral.htsvoice` … HTS 音声モデル（音素長と F0 だけを移植する）
+ *   - `kome/kome-voice.bin` … kome-tts の重み（64KB。音素長と F0 だけを予測する。既定の抑揚）
+ *   - `hts/tohoku-f01-neutral.htsvoice` … HTS 音声モデル（kome-tts で読めない文の予備。感情つきも HTS）
  */
 
 import {
@@ -27,6 +28,7 @@ import {
 	initJpreprocessDictionary,
 	isQuestion,
 	type JpreprocessModule,
+	KomeProsody,
 	loadNaistJdic,
 	openjtalkAnalyze,
 	type PhonemeEntry,
@@ -130,16 +132,17 @@ export type SpeechPlanOptions = {
 	 */
 	style?: SpeakingStyleInput;
 	/**
-	 * 感情（HTS 音声モデルの差し替え）。既定 neutral。未取得の感情を指定したときは
+	 * 感情（HTS 音声モデルの差し替え）。既定 neutral で、このときだけ抑揚は kome-tts が
+	 * 決める（kome-tts に感情は無い）。未取得の感情を指定したときは
 	 * {@link SpeechPlanner.prepareEmotion} を先に済ませておくこと（済んでいなければ
 	 * 直前まで使っていた音声モデルのまま計画する）。
 	 */
 	emotion?: SpeechEmotion;
 	/**
-	 * 外から持ち込む韻律（音素の時刻表とフレームごとの F0）。指定すると HTS 音声モデルの
+	 * 外から持ち込む韻律（音素の時刻表とフレームごとの F0）。指定すると既定の抑揚の
 	 * 代わりにこれをモーラへ整列して使う（VOICEVOX の予測を借りるときなど。
 	 * {@link file://./voicevox-prosody.ts}）。モーラの並びが合わず整列できないときは
-	 * HTS に戻る。話速は持ち込んだ時刻表のまま（`style` の話速は掛からない）。
+	 * 既定に戻る。話速は持ち込んだ時刻表のまま（`style` の話速は掛からない）。
 	 */
 	prosodyFrames?: HtsProsodyFrames;
 };
@@ -270,6 +273,8 @@ export const createSpeechPlanner = (
 	let adapter: UtauTTSAdapter | null = null;
 	let readyPromise: Promise<void> | null = null;
 	let isReady = false;
+	/** 既定の抑揚。配信元に重みが無ければ null（HTS だけで動く）。 */
+	let kome: KomeProsody | null = null;
 	/** 取得済みの HTS 音声モデル（感情 → バイト列）。差し替えは init_voice の呼び直し。 */
 	const voices = new Map<SpeechEmotion, Uint8Array>();
 	const voiceLoading = new Map<SpeechEmotion, Promise<void>>();
@@ -337,11 +342,21 @@ export const createSpeechPlanner = (
 			joinUrl(baseUrl, htsVoicePath("neutral")),
 			{ onProgress },
 		);
-		const [glue, , htsVoice] = await Promise.all([
+		const komeReady = fetchAssetBytes(joinUrl(baseUrl, "kome/kome-voice.bin"), {
+			onProgress,
+		})
+			.then((bytes) => KomeProsody.load(bytes))
+			.catch((err) => {
+				console.warn("[dtm] kome-tts is unavailable; using HTS prosody", err);
+				return null;
+			});
+		const [glue, , htsVoice, komeProsody] = await Promise.all([
 			jpreprocessReady,
 			utauttsReady,
 			htsVoiceReady,
+			komeReady,
 		]);
+		kome = komeProsody;
 		voices.set("neutral", htsVoice);
 		if (!glue.is_voice_ready()) {
 			glue.init_voice(htsVoice);
@@ -410,8 +425,8 @@ export const createSpeechPlanner = (
 		if (features.length === 0) {
 			throw new Error(`no readable morae in "${text}"`);
 		}
-		// 韻律は HTS 音声モデルの音素長と F0 を移植する（アクセントの起伏が大きい）。
-		// モーラに整列できない文は抑揚の無い読みになる。
+		// 韻律は外の予測器の音素長と F0 を移植する。
+		// どれもモーラに整列できない文は抑揚の無い読みになる。
 		const fromFrames = (frames: HtsProsodyFrames): HtsProsody | null => {
 			const aligned = alignHtsProsody(frames, features, {
 				...styleAlignOptions(style),
@@ -425,12 +440,17 @@ export const createSpeechPlanner = (
 				})
 			);
 		};
-		// 持ち込みの韻律があればそれを先に試す。整列できなければ HTS に戻る。
+		// 持ち込み → kome-tts（感情なしのときだけ）→ HTS の順に、整列できたものを使う。
 		let prosody: HtsProsody | null = o.prosodyFrames
 			? fromFrames(o.prosodyFrames)
 			: null;
+		const emotion = o.emotion ?? "neutral";
+		if (!prosody && kome && emotion === "neutral") {
+			const frames = kome.frames(text, features, { speed: style.speed });
+			prosody = frames && fromFrames(frames);
+		}
 		if (!prosody && jp.is_voice_ready()) {
-			useVoice(o.emotion ?? "neutral");
+			useVoice(emotion);
 			prosody = fromFrames(JSON.parse(jp.analyze_prosody(text, style.speed)));
 		}
 		return adapter.plan(bank as unknown as VoiceBank, text, features, {

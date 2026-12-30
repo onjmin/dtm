@@ -307,7 +307,7 @@ export type DtmStudioOptions = {
 	worldlineScriptUrl?: string;
 	/**
 	 * 語り（歌詞の `「…」`）用の TTS アセット（UtauTTS の Wasm・jpreprocess 辞書・
-	 * HTS 音声モデル、合計約 45MB）のベース URL。省略時は koe のデモと同じ
+	 * kome-tts の重み・HTS 音声モデル、合計約 45MB）のベース URL。省略時は koe のデモと同じ
 	 * `https://onjmin.github.io/koe/demo/utautts/`。最初の語りを鳴らすときに取得し、
 	 * Cache API に保存する。CSP 制限下では同オリジンのプロキシを渡す。
 	 */

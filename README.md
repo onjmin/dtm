@@ -149,3 +149,5 @@ Copyright (c) 2025 おんJ民
 
 v2.1.37 までに公開した版は MIT ライセンスのままです。それより後の版から AGPL-3.0 になります。
 改変した dtm をネットワーク越しに使わせる場合（Web サイトへの組み込みなど）は、利用者にその改変後のソースコードを提供する必要があります。
+
+語りの抑揚の予測には [kome-tts](https://github.com/satoru-net/kome-tts)（Apache-2.0）からの移植を使い、`@onjmin/koe` を通して `dist` に同梱しています（[LICENSE](./licenses/kome-tts/LICENSE)・[NOTICE](./licenses/kome-tts/NOTICE)）。

@@ -38,7 +38,8 @@
 		"publish-dangerous-dont-use-this-command": "pnpm publish --access public"
 	},
 	"files": [
-		"dist"
+		"dist",
+		"licenses"
 	],
 	"keywords": [
 		"piano-roll",
@@ -71,7 +72,7 @@
 	},
 	"dependencies": {
 		"@onjmin/chord-parser": "1.1.1",
-		"@onjmin/koe": "1.0.11",
+		"@onjmin/koe": "1.0.14",
 		"midi-json-parser": "8.1.74"
 	},
 	"pnpm": {

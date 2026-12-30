@@ -1,14 +1,14 @@
 /**
  * 語り（`「…」`）の抑揚を、手元の VOICEVOX エンジンから借りる。
  *
- * 既定の語りは HTS 音声モデル（tohoku-f01）がモーラの長さと高さを決める
+ * 既定の語りは kome-tts（感情つきは HTS 音声モデル）がモーラの長さと高さを決める
  * （{@link file://./speech.ts}）。ここは、その長さと高さだけを VOICEVOX の
  * `/audio_query`（ニューラルの予測）に差し替えるための変換と問い合わせ。
  * 声そのものは UTAU 音源のままで、VOICEVOX の音声は作らない。
  *
  * - エンジンは利用者の PC の 127.0.0.1 で動くので、利用側が明示的に有効にしたときだけ使う
  *   （{@link file://./lyrics.ts} の `voicevoxProsody`）。既定では問い合わせない。
- * - エンジンに届かない・本文を読めないときは null を返し、呼び出し側は HTS へ戻る。
+ * - エンジンに届かない・本文を読めないときは null を返し、呼び出し側は既定の抑揚へ戻る。
  * - VOICEVOX を利用するので「VOICEVOX:<話者名>」のクレジット表記が要る
  *   （docs/guide/voicevox-sing.md の「語りの抑揚を借りる」）。
  */
@@ -131,7 +131,7 @@ export type VoicevoxProsodyOptions = {
 
 export type VoicevoxProsodySource = {
 	/**
-	 * 本文の抑揚を引く。エンジンに届かない・読めない本文は null（HTS へ戻る合図）。
+	 * 本文の抑揚を引く。エンジンに届かない・読めない本文は null（既定の抑揚へ戻る合図）。
 	 * 同じ本文は 1 回だけ問い合わせる。投げない。
 	 */
 	frames: (text: string) => Promise<HtsProsodyFrames | null>;

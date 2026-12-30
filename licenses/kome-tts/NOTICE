@@ -1,0 +1,113 @@
+kome-tts
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This is an unofficial derivative of the following works. It is not made or endorsed by their authors.
+
+- mame-tts, Copyright 2026 shunmoridev (Apache-2.0)  https://github.com/shunmoridev/mame-tts
+  voice/chibi-tts-looped-cnn.bin is its voice model, unchanged. It is kept for comparison and for the early training code.
+  ios/engine/src/voice.rs is a port of its src/chibi-tts-looped-cnn.js to Rust.
+  Changes: whole sentences only (no streaming), another source of random numbers; every sentence is brought to the same loudness.
+  voice/micro/student.py is its training/chibi-tts-looped-cnn/student.py, unchanged.
+  standalone/mame-yomi.js and standalone/matmul.js are its src files, unchanged; standalone/mame-yomi.lzma is its
+  models/mame-yomi.bin, compressed without loss. The rule for long vowels in standalone/index.js comes from its voice code.
+  Its NOTICE names the sources of mame-yomi: Haqumei (Apache-2.0) and the IPA dictionary mecab-ipadic (Copyright 2000-2003
+  Nara Institute of Science and Technology; standalone/LICENSE-ipadic.txt).
+  Its NOTICE names these sources of the voice: chibi-tts (Apache-2.0), tiny-voca (Apache-2.0), and for the English part
+  of the voice Kokoro-82M by hexgrad (Apache-2.0).
+- chibi-tts, Copyright 2026 Sakasegawa (Apache-2.0)  https://github.com/simulacra-inc/chibi-tts
+  voice/kome-voice.bin (ios/App/Data/voice.lzma, compressed without loss) and voice/micro/voice-16kb.lzma
+  and voice-30kb.lzma are small models trained here to imitate its voice mio, in the form of mame-tts's voice model. The voice model of mame-tts was trained by its author to imitate chibi-tts.
+  The way sound is made comes from chibi-tts.
+- chibi-yomi, by simulacra-inc (Apache-2.0)  https://github.com/simulacra-inc/chibi-yomi
+  The accent model (accent/accent.bin, ios/App/Data/accent.lzma) is a small model trained on the accents chibi-yomi gives.
+  The corrections (chain/fix.json, chain/fix-mac.json, chain/fix-win.json) come from comparing its readings with those of the
+  tokenizers of Apple's systems and Windows.
+  The page for browsers uses its model chibi-yomi-int4.gguf unchanged, and web/words.lzma is its words.tsv, compressed.
+- chibi-runtime, by simulacra-inc (Apache-2.0), commit 5108208  https://github.com/simulacra-inc/chibi-runtime
+  ios/engine/vendor/chibi-runtime holds its crates core, yomi, tts and asr.
+  Changes: crates/core/src/linear.rs has the aarch64 (NEON) kernels of niratama/chibi-tts-android (Apache-2.0);
+  the crate yomi is without its own web interface (src/web.rs) and
+  gives the character each kana is of (aligned in src/model.rs); the crate tts is without its web interface (src/web.rs)
+  and its examples, and so is asr; crates/core/src/integer.rs has a NEON kernel written here.
+  native/ puts its model file chibi-yomi-int4.gguf, unchanged, into the programs it builds with the feature yomi or for other
+  systems than macOS; the Mac app does not have it. The Mac app downloads chibi-asr's
+  chibi-asr-int8.gguf (https://github.com/simulacra-inc/chibi-asr, Apache-2.0) when the microphone is first used. The voices of mame-tts and
+  chibi-tts are not in them: the Mac app downloads their model files, unchanged, when the user adds them.
+  ios/engine/src/front.rs is a port of parts of its js/frontend.js.
+
+- awa-tts, Copyright 2026 awa-tts contributors  https://github.com/sizumita/awa-tts
+  native/vendor/awa-tts holds its engine, changed (speed, pitch and range, and functions for Rust in the place of the
+  command line). Its voice of 2 KB and its reader awa-g2p.ag2u are fetched, unchanged, when the user adds it. Apache License 2.0.
+- The Mac app reads for the voice mame with four files of mame-tts's src, unchanged (native/vendor/mame-tts, Apache-2.0), and fetches its
+  mame-yomi.bin and english.bin with the voice; for chibi it fetches chibi-yomi-int4.gguf.
+- sanoTTS-jp, by ayutaz  https://github.com/ayutaz/sanoTTS-jp
+  native/vendor/sanotts-jp holds its C core, unchanged (MIT, native/vendor/sanotts-jp/LICENSE). Its weights
+  saanotts-jp-v4-int8.bin (v1.2.0) are not in the programs: the Mac app downloads them, unchanged, when the user adds the voice.
+  Its reader (native/vendor/sanotts-jp/kanji, MIT) holds parts of Open JTalk (modified BSD, kanji/openjtalk/COPYING); its dictionary
+  k1-dict-438750.bin (v1.2.0) is fetched, unchanged, with the voice.
+  The weights are NOT under Apache-2.0 or MIT: see
+  native/vendor/sanotts-jp/LICENSE-MODEL.md, and LICENSE-APACHE-2.0.txt beside it. Its required credits:
+
+    This model was distilled from a piper-plus teacher model.
+    sanoTTS-jp — https://github.com/ayutaz/sanoTTS-jp
+
+    つくよみちゃんコーパス
+      本ソフトウェアの音声合成には、フリー素材キャラクター「つくよみちゃん」
+      （© 夢前黎）が無料公開している音声データを使用しています。
+      https://tyc.rei-yumesaki.net/material/corpus/
+
+    教師 base の学習に使用した音声コーパス
+    （⚠️ 改変あり: いずれも音声合成モデルの学習に使用しています）:
+      - LibriTTS-R (en) — Koizumi et al., 2023 — CC BY 4.0
+          素材:       https://www.openslr.org/141/
+          ライセンス: https://creativecommons.org/licenses/by/4.0/
+      - CML-TTS (es / fr / pt) — freds0 et al. — CC BY 4.0
+          素材:       https://github.com/freds0/CML-TTS-Dataset
+          ライセンス: https://creativecommons.org/licenses/by/4.0/
+      - AISHELL-3 (zh) — Shi et al., 2020 — Apache-2.0
+          素材:       https://www.aishelltech.com/aishell_3
+          ライセンス: https://www.apache.org/licenses/LICENSE-2.0
+      上記 3 素材は現状のまま (AS IS) 提供され、明示・黙示を問わず保証はありません。
+
+- Piper Plus つくよみちゃん, by ayousanz  https://huggingface.co/ayousanz/piper-plus-tsukuyomi-chan
+  Its model releases/zs-v1/tsukuyomi.onnx and ONNX Runtime are used only by the command and the library when they are built with the feature piper. Neither is in the Mac app.
+  It is NOT under Apache-2.0: the terms of the
+  corpus of Tsukuyomi-chan apply, https://tyc.rei-yumesaki.net/material/corpus/#terms3 . Its base model piper-plus-base zs-v1 is MIT.
+  native/src/open_jtalk.rs follows the rules by which piper-plus (MIT, https://github.com/ayutaz/piper-plus) writes phones.
+
+  Both voices use 「つくよみちゃんコーパス（CV.夢前黎）」, https://tyc.rei-yumesaki.net/material/corpus/ , the voice data that the free
+  character 「つくよみちゃん」（© Rei Yumesaki） offers. They are not official products of Tsukuyomi-chan. Whoever passes these
+  voices on passes on these conditions too. Their sound may not be used
+    - to criticize or attack people（人を批判・攻撃すること）
+    - to call for or against a political position, a religion or a belief（特定の政治的立場・宗教・思想への賛同または反対を呼びかけること）
+    - to publish strong expressions without zoning（刺激の強い表現をゾーニングなしで公開すること）
+    - to publish it so that others may use it again, which includes making new speech synthesis from it
+      （他者に対して二次利用を許可する形で公開すること）
+  Neither voice was used to train kome-tts.
+- ONNX Runtime, Copyright (c) Microsoft Corporation (MIT)  https://github.com/microsoft/onnxruntime
+  and ort by pyke.io (MIT or Apache-2.0)  https://github.com/pykeio/ort  run the model of Piper Plus in native/. The words of the
+  MIT License are in native/vendor/sanotts-jp/LICENSE.
+
+chibi-tts in turn began from tiny-voca by Muhammed Nazeem (Apache-2.0); its voices were designed from text captions with
+Irodori-TTS v4.1-Small by Aratako (MIT), and its readings and accents come from Haqumei (Apache-2.0; dictionaries
+naist-jdic, UniDic and Open JTalk under BSD-3-Clause).
+
+The page for browsers also lets people hear mame-tts and chibi-tts beside kome-tts. For that it serves, unchanged and with
+their licenses, mame-tts's src and models, the npm package chibi-runtime 0.6.0 (parts tts and yomi; its .mjs files are renamed to .js for the server) and chibi-tts-int4.gguf.
+
+That page saves MP3 files with lamejs 1.2.7 (npm @breezystack/lamejs), LAME (https://lame.sourceforge.io/) in JavaScript, LGPL-3.0,
+unchanged and as a file of its own: web/lamejs/, with its licenses.
+
+The corrections and accents of the Mac app (ios/App/Data/fix-mac.lzma, accent-mac.lzma) also come from the readings of Haqumei 0.12.4 (Apache-2.0,
+https://github.com/o24s/haqumei) and of Sudachi with SudachiDict, Copyright Works Applications Co., Ltd. (Apache-2.0,
+https://github.com/WorksApplications/SudachiDict). Neither is in the app.
+
+The Mac app TTS-Navi shows its page from files of its own; its tests and scores of the voices were made here. The scores of sound were made with
+Whisper large-v3-turbo (OpenAI, MIT) and UTMOS (SaruLab, MIT; by SpeechMOS, MIT), which are not in the app.
+
+UTMOS22 strong, of the UTMOS system by SaruLab (University of Tokyo; Saeki et al. 2022, MIT, https://github.com/sarulab-speech/UTMOS22), in the inference form of
+SpeechMOS, Copyright (c) 2023 tarepan (MIT, https://github.com/tarepan/SpeechMOS; its wav2vec 2.0 comes from fairseq, Copyright (c) Facebook, Inc. and its
+affiliates, MIT): native/src/natural.rs is a port to Rust, and utmos22-strong-int8.bin holds its weights, brought to 8 bits here. The Mac app fetches that file
+when a voice is first scored for naturalness. The words of the MIT License are in native/vendor/sanotts-jp/LICENSE.
+
+The sentences used to make and test the corrections (Japanese Wikipedia; for the Mac app also Tatoeba, CC BY 2.0 FR, https://tatoeba.org, and the ruby of Aozora Bunko; for the tests JSUT, the ITA corpus, JKYB, Common Voice) are not included.

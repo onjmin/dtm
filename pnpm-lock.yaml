@@ -15,8 +15,8 @@ importers:
         specifier: 1.1.1
         version: 1.1.1
       '@onjmin/koe':
-        specifier: 1.0.11
-        version: 1.0.11
+        specifier: 1.0.14
+        version: 1.0.14
       midi-json-parser:
         specifier: 8.1.74
         version: 8.1.74
@@ -457,8 +457,8 @@ packages:
   '@onjmin/chord-parser@1.1.1':
     resolution: {integrity: sha512-nKp+oXxWGSajNOH+H7LRwcLL24GkiBTzk/V3mXkCfXZWvuRMjJuWdrowSNjGXJTXeIeLQIMO1PUE9+lx7wxOhg==}
 
-  '@onjmin/koe@1.0.11':
-    resolution: {integrity: sha512-JGcW2Y5w8HZSlepiewgx7JHakEEboKpOUGcF76dfJUXrawTWDEx/8IoOxGfZaD5THArBUIYijU4bHx17jAjmsQ==}
+  '@onjmin/koe@1.0.14':
+    resolution: {integrity: sha512-tmI6yYBdttg4bYo1YhQd23C1VEAb+DW/+tZbKT2A3MC0dLlYa9Yx7ErokZwt8yVSSEIK9CsahJ20tfrt9r00Mg==}
     hasBin: true
 
   '@rollup/rollup-android-arm-eabi@4.67.3':
@@ -1171,7 +1171,7 @@ snapshots:
 
   '@onjmin/chord-parser@1.1.1': {}
 
-  '@onjmin/koe@1.0.11':
+  '@onjmin/koe@1.0.14':
     dependencies:
       fflate: 0.8.3
 

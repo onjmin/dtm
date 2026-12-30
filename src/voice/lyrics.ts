@@ -2771,7 +2771,7 @@ export const createKoeVoice = async (
 	const planner: SpeechPlanner = getSpeechPlanner({
 		baseUrl: options.ttsBaseUrl,
 	});
-	/** 抑揚を VOICEVOX から借りる係（有効にしたときだけ。エンジンに届かなければ HTS のまま）。 */
+	/** 抑揚を VOICEVOX から借りる係（有効にしたときだけ。エンジンに届かなければ既定の抑揚のまま）。 */
 	const prosodySource: VoicevoxProsodySource | null = options.voicevoxProsody
 		? getVoicevoxProsodySource(options.voicevoxProsody)
 		: null;
@@ -4158,7 +4158,7 @@ export type SingingVoicesOptions = {
 	 * UTAU 音源の語り（`「…」`）の抑揚（モーラの長さと高さ）を、手元の VOICEVOX エンジンの
 	 * 予測から借りる。声は UTAU 音源のまま。既定は false（エンジンへ問い合わせない）。
 	 * true で四国めたん（ノーマル）、`{ speaker }` で話し声のスタイル ID を選ぶ。
-	 * エンジンに届かない・感情つきの語り・モーラが合わない文は、既定の HTS の抑揚で鳴る。
+	 * エンジンに届かない・感情つきの語り・モーラが合わない文は、既定の抑揚（kome-tts。感情つきは HTS）で鳴る。
 	 * 公開するときは「VOICEVOX:<話者名>」のクレジット表記が要る（docs/guide/voicevox-sing.md）。
 	 */
 	voicevoxProsody?: boolean | { speaker?: number };
